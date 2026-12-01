@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Search, X, Music, Users, Layout } from 'lucide-react'
+import { Search, X, Music, Users, Layout, Play } from 'lucide-react'
 import type { MusicSearchResult } from '@/types'
 import { MusicTrackRow } from './MusicTrackRow'
 import { searchAllMusic, FALLBACK_TRACKS } from '@/services/musicApi'
@@ -13,6 +13,7 @@ export function MusicSearch() {
   const [results, setResults] = useState<MusicSearchResult>({ tracks: [], artists: [], albums: [], playlists: [] })
   const [loading, setLoading] = useState(false)
   const [activeTab, setActiveTab] = useState<'tracks' | 'artists' | 'albums' | 'playlists'>('tracks')
+  const { setCurrentTrack, play, addToQueue } = useMusicStore()
 
   // Initialize query from URL on mount
   useEffect(() => {
@@ -57,11 +58,25 @@ export function MusicSearch() {
   }
 
   const handlePlayTrack = useCallback((track: typeof FALLBACK_TRACKS[0]) => {
-    const { setCurrentTrack, play, addToQueue } = useMusicStore.getState()
     setCurrentTrack(track)
     play()
     addToQueue(track)
-  }, [])
+  }, [setCurrentTrack, play, addToQueue])
+
+  const handleAlbumClick = useCallback(async (album: typeof results.albums[0]) => {
+    // Search for tracks from this album and play the first one
+    try {
+      const data = await searchAllMusic(`${album.artist} ${album.name}`)
+      if (data.tracks.length > 0) {
+        const track = data.tracks[0]
+        setCurrentTrack(track)
+        play()
+        addToQueue(track)
+      }
+    } catch {
+      // Ignore errors
+    }
+  }, [setCurrentTrack, play, addToQueue])
 
   const renderTracks = () => (
     <div className="space-y-1" role="list" aria-label="Tracks">
@@ -78,10 +93,32 @@ export function MusicSearch() {
     </div>
   )
 
+  const handleArtistClick = useCallback(async (artist: typeof results.artists[0]) => {
+    // Search for tracks by this artist and play the first one
+    try {
+      const data = await searchAllMusic(artist.name)
+      if (data.tracks.length > 0) {
+        const track = data.tracks[0]
+        setCurrentTrack(track)
+        play()
+        addToQueue(track)
+      }
+    } catch {
+      // Ignore errors
+    }
+  }, [setCurrentTrack, play, addToQueue])
+
   const renderArtists = () => (
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5" role="list" aria-label="Artists">
       {results.artists.map((artist) => (
-        <article key={artist.id} className="card-base p-4 group hover:border-primary/50 hover:shadow-sleeve transition-all text-center" role="listitem">
+        <article
+          key={artist.id}
+          className="card-base p-4 group hover:border-primary/50 hover:shadow-sleeve transition-all text-center cursor-pointer"
+          role="listitem"
+          onClick={() => handleArtistClick(artist)}
+          tabIndex={0}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleArtistClick(artist) } }}
+        >
           <img
             src={artist.imageUrl}
             alt=""
@@ -98,9 +135,19 @@ export function MusicSearch() {
   const renderAlbums = () => (
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" role="list" aria-label="Albums">
       {results.albums.map((album) => (
-        <article key={album.id} className="card-base p-4 group hover:border-primary/50 hover:shadow-sleeve transition-all" role="listitem">
+        <article
+          key={album.id}
+          className="card-base p-4 group hover:border-primary/50 hover:shadow-sleeve transition-all cursor-pointer"
+          role="listitem"
+          onClick={() => handleAlbumClick(album)}
+          tabIndex={0}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleAlbumClick(album) } }}
+        >
           <div className="aspect-square overflow-hidden rounded-sm mb-3 relative">
             <img src={album.coverUrl} alt="" className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" loading="lazy" />
+            <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+              <Play className="w-10 h-10 text-white" aria-hidden="true" />
+            </div>
           </div>
           <h3 className="font-medium text-foreground truncate mb-1">{album.name}</h3>
           <p className="text-sm text-muted-foreground truncate">{album.artist}</p>

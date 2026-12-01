@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { HashRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { MainLayout } from './components/layout/MainLayout'
 import { TVHome } from './components/tv/TVHome'
 import { TVBrowse } from './components/tv/TVBrowse'
@@ -9,7 +9,7 @@ import { MusicLibrary } from './components/music/MusicLibrary'
 
 function App() {
   return (
-    <BrowserRouter basename="/gomi-services-test">
+    <HashRouter>
       <Routes>
         {/* TV Section */}
         <Route path="/tv" element={<MainLayout />}>
@@ -32,7 +32,7 @@ function App() {
         <Route path="/" element={<Navigate to="/tv/home" replace />} />
         <Route path="*" element={<Navigate to="/tv/home" replace />} />
       </Routes>
-    </BrowserRouter>
+    </HashRouter>
   )
 }
 

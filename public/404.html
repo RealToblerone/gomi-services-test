@@ -4,9 +4,8 @@
   <meta charset="utf-8">
   <title>Redirecting...</title>
   <script>
-    // GitHub Pages SPA redirect fix
-    // This script redirects 404s to the root with the path preserved
-    // so React Router can handle the route client-side
+    // GitHub Pages SPA redirect fix using hash-based routing
+    // This preserves the path in the hash so React Router can handle it
     (function() {
       var path = window.location.pathname;
       var basePath = '/gomi-services-test';
@@ -16,9 +15,9 @@
         return;
       }
 
-      // Remove the base path and redirect to root with the path as hash
+      // Remove the base path and redirect to root with the path in hash
       var hashPath = path.replace(basePath, '') || '/';
-      window.location.href = basePath + '/?/' + hashPath;
+      window.location.href = basePath + '/#' + hashPath;
     })();
   </script>
 </head>

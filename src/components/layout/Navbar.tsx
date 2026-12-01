@@ -10,8 +10,8 @@ export function Navbar() {
   const [isScrolled, setIsScrolled] = useState(false)
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
 
-  // Derive current section from route
-  const currentSection = location.pathname.startsWith('/music') ? 'music' : 'tv'
+  // Derive current section from route (hash-based with HashRouter)
+  const currentSection = location.hash.startsWith('#/music') || location.pathname.startsWith('/music') ? 'music' : 'tv'
 
   useEffect(() => {
     const handleScroll = () => setIsScrolled(window.scrollY > 20)

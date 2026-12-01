@@ -8,8 +8,8 @@ export function MainLayout() {
   const { activeSection, setActiveSection } = useAppStore()
   const location = useLocation()
 
-  // Derive section from current route path
-  const currentSection = location.pathname.startsWith('/music') ? 'music' : 'tv'
+  // Derive section from current route path (hash-based with HashRouter)
+  const currentSection = location.hash.startsWith('#/music') || location.pathname.startsWith('/music') ? 'music' : 'tv'
 
   // Sync store with route (for theme persistence)
   useEffect(() => {

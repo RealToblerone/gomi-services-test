@@ -102,8 +102,12 @@ export function ScreeningRoom({ media, episode, season, skipTimes, onClose }: Sc
       const video = videoRef.current
       if (!video) return
 
-      // Don't handle keys if typing in input
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
+      // Don't handle keys if typing in input, textarea, or contenteditable
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        (e.target instanceof HTMLElement && e.target.isContentEditable)
+      ) return
 
       switch (e.key.toLowerCase()) {
         case ' ':

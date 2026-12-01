@@ -1,6 +1,20 @@
 // TV Section API Services - AniList GraphQL & AniSkip
 import type { TVMediaItem, AniListMedia, AniSkipResponse, AniSkipEntry } from '@/types'
 
+// CORS proxy for images - using images.weserv.nl which supports CORS
+function proxyImageUrl(url: string): string {
+  if (!url) return ''
+  // Remove protocol for weserv
+  const cleanUrl = url.replace(/^https?:\/\//, '')
+  return `https://images.weserv.nl/?url=${cleanUrl}&w=300&h=450&fit=cover&output=webp`
+}
+
+function proxyBackdropUrl(url: string): string {
+  if (!url) return ''
+  const cleanUrl = url.replace(/^https?:\/\//, '')
+  return `https://images.weserv.nl/?url=${cleanUrl}&w=1280&h=720&fit=cover&output=webp`
+}
+
 // ============================================================================
 // AniList GraphQL API
 // ============================================================================
@@ -166,8 +180,10 @@ export async function getAniListDetail(id: number): Promise<TVMediaItem | null> 
 
 function mapAniListToTVMedia(media: AniListMedia): TVMediaItem {
   const title = media.title.userPreferred || media.title.english || media.title.romaji || media.title.native
-  const posterPath = media.coverImage.extraLarge || media.coverImage.large || media.coverImage.medium
-  const backdropPath = media.bannerImage || media.coverImage.extraLarge
+  const rawPosterPath = media.coverImage.extraLarge || media.coverImage.large || media.coverImage.medium
+  const rawBackdropPath = media.bannerImage || media.coverImage.extraLarge
+  const posterPath = rawPosterPath ? proxyImageUrl(rawPosterPath) : ''
+  const backdropPath = rawBackdropPath ? proxyBackdropUrl(rawBackdropPath) : ''
   const releaseDate = media.startDate?.year ? `${media.startDate.year}-${String(media.startDate.month || 1).padStart(2, '0')}-${String(media.startDate.day || 1).padStart(2, '0')}` : undefined
   const firstAirDate = releaseDate
   const genres = media.genres.map((g, i) => ({ id: i, name: g }))
@@ -226,8 +242,8 @@ export const FALLBACK_ANIME_CATALOG: TVMediaItem[] = [
     title: 'Attack on Titan',
     originalTitle: '進撃の巨人',
     overview: 'Humanity lives behind walls protecting them from giant humanoid Titans. When the walls are breached, Eren Yeager vows to eradicate every Titan.',
-    posterPath: 'https://img.anili.st/media/16498',
-    backdropPath: 'https://img.anili.st/media/16498/banner',
+    posterPath: proxyImageUrl('https://img.anili.st/media/16498'),
+    backdropPath: proxyBackdropUrl('https://img.anili.st/media/16498/banner'),
     firstAirDate: '2013-04-07',
     voteAverage: 9.1,
     voteCount: 2500000,
@@ -245,8 +261,8 @@ export const FALLBACK_ANIME_CATALOG: TVMediaItem[] = [
     title: 'Fullmetal Alchemist: Brotherhood',
     originalTitle: '鋼の錬金術師 FULLMETAL ALCHEMIST',
     overview: 'Two brothers search for the Philosopher\'s Stone to restore their bodies after a failed alchemical experiment.',
-    posterPath: 'https://img.anili.st/media/5114',
-    backdropPath: 'https://img.anili.st/media/5114/banner',
+    posterPath: proxyImageUrl('https://img.anili.st/media/5114'),
+    backdropPath: proxyBackdropUrl('https://img.anili.st/media/5114/banner'),
     firstAirDate: '2009-04-05',
     voteAverage: 9.2,
     voteCount: 2200000,
@@ -264,8 +280,8 @@ export const FALLBACK_ANIME_CATALOG: TVMediaItem[] = [
     title: 'Steins;Gate',
     originalTitle: 'シュタインズ・ゲート',
     overview: 'A self-proclaimed mad scientist accidentally discovers time travel, leading to a conspiracy that threatens reality itself.',
-    posterPath: 'https://img.anili.st/media/9253',
-    backdropPath: 'https://img.anili.st/media/9253/banner',
+    posterPath: proxyImageUrl('https://img.anili.st/media/9253'),
+    backdropPath: proxyBackdropUrl('https://img.anili.st/media/9253/banner'),
     firstAirDate: '2011-04-06',
     voteAverage: 9.1,
     voteCount: 1500000,
@@ -283,8 +299,8 @@ export const FALLBACK_ANIME_CATALOG: TVMediaItem[] = [
     title: 'Demon Slayer: Kimetsu no Yaiba',
     originalTitle: '鬼滅の刃',
     overview: 'A young boy becomes a demon slayer to avenge his family and cure his sister, who has been turned into a demon.',
-    posterPath: 'https://img.anili.st/media/101922',
-    backdropPath: 'https://img.anili.st/media/101922/banner',
+    posterPath: proxyImageUrl('https://img.anili.st/media/101922'),
+    backdropPath: proxyBackdropUrl('https://img.anili.st/media/101922/banner'),
     firstAirDate: '2019-04-06',
     voteAverage: 8.7,
     voteCount: 1800000,
@@ -302,8 +318,8 @@ export const FALLBACK_ANIME_CATALOG: TVMediaItem[] = [
     title: 'Jujutsu Kaisen',
     originalTitle: '呪術廻戦',
     overview: 'A high school student swallows a cursed object and becomes the host of a powerful curse, joining a secret organization of sorcerers.',
-    posterPath: 'https://img.anili.st/media/116774',
-    backdropPath: 'https://img.anili.st/media/116774/banner',
+    posterPath: proxyImageUrl('https://img.anili.st/media/116774'),
+    backdropPath: proxyBackdropUrl('https://img.anili.st/media/116774/banner'),
     firstAirDate: '2020-10-03',
     voteAverage: 8.6,
     voteCount: 1200000,
@@ -321,8 +337,8 @@ export const FALLBACK_ANIME_CATALOG: TVMediaItem[] = [
     title: 'Spy × Family',
     originalTitle: 'SPY×FAMILY',
     overview: 'A spy must form a fake family for a mission, unaware his wife is an assassin and his adopted daughter is a telepath.',
-    posterPath: 'https://img.anili.st/media/124260',
-    backdropPath: 'https://img.anili.st/media/124260/banner',
+    posterPath: proxyImageUrl('https://img.anili.st/media/124260'),
+    backdropPath: proxyBackdropUrl('https://img.anili.st/media/124260/banner'),
     firstAirDate: '2022-04-09',
     voteAverage: 8.5,
     voteCount: 900000,
@@ -340,8 +356,8 @@ export const FALLBACK_ANIME_CATALOG: TVMediaItem[] = [
     title: 'Cyberpunk: Edgerunners',
     originalTitle: 'サイバーパンク エッジランナーズ',
     overview: 'A street kid tries to survive in a technology-obsessed city by becoming an edgerunner—a mercenary outlaw.',
-    posterPath: 'https://img.anili.st/media/148348',
-    backdropPath: 'https://img.anili.st/media/148348/banner',
+    posterPath: proxyImageUrl('https://img.anili.st/media/148348'),
+    backdropPath: proxyBackdropUrl('https://img.anili.st/media/148348/banner'),
     firstAirDate: '2022-09-13',
     voteAverage: 8.8,
     voteCount: 800000,
@@ -359,8 +375,8 @@ export const FALLBACK_ANIME_CATALOG: TVMediaItem[] = [
     title: 'Frieren: Beyond Journey\'s End',
     originalTitle: '葬送のフリーレン',
     overview: 'After defeating the Demon King, an elven mage reflects on her journey and the fleeting nature of human life.',
-    posterPath: 'https://img.anili.st/media/163549',
-    backdropPath: 'https://img.anili.st/media/163549/banner',
+    posterPath: proxyImageUrl('https://img.anili.st/media/163549'),
+    backdropPath: proxyBackdropUrl('https://img.anili.st/media/163549/banner'),
     firstAirDate: '2023-09-29',
     voteAverage: 9.0,
     voteCount: 700000,
@@ -380,8 +396,8 @@ export const FALLBACK_MOVIES_CATALOG: TVMediaItem[] = [
     type: 'movie',
     title: 'The Shawshank Redemption',
     overview: 'Two imprisoned men bond over a number of years, finding solace and eventual redemption through acts of common decency.',
-    posterPath: 'https://image.tmdb.org/t/p/w500/q6y0Go1tsGEsmtFryDOJo3dEmqu.jpg',
-    backdropPath: 'https://image.tmdb.org/t/p/w1280/kXfqcdQKsToO0OUXHcrrNCHDBzO.jpg',
+    posterPath: proxyImageUrl('https://image.tmdb.org/t/p/w500/q6y0Go1tsGEsmtFryDOJo3dEmqu.jpg'),
+    backdropPath: proxyBackdropUrl('https://image.tmdb.org/t/p/w1280/kXfqcdQKsToO0OUXHcrrNCHDBzO.jpg'),
     releaseDate: '1994-09-23',
     voteAverage: 9.3,
     voteCount: 2500000,
@@ -396,13 +412,13 @@ export const FALLBACK_MOVIES_CATALOG: TVMediaItem[] = [
     type: 'movie',
     title: 'The Godfather',
     overview: 'The aging patriarch of an organized crime dynasty transfers control of his clandestine empire to his reluctant youngest son.',
-    posterPath: 'https://image.tmdb.org/t/p/w500/3bhkrj58Vtu7enYsRolD1fZdja1.jpg',
-    backdropPath: 'https://image.tmdb.org/t/p/w1280/tmU7GeKVybMWFButWEGl2M4GeiP.jpg',
+    posterPath: proxyImageUrl('https://image.tmdb.org/t/p/w500/3bhkrj58Vtu7enYsRolD1fZdja1.jpg'),
+    backdropPath: proxyBackdropUrl('https://image.tmdb.org/t/p/w1280/tmU7GeKVybMWFButWEGl2M4GeiP.jpg'),
     releaseDate: '1972-03-24',
     voteAverage: 9.2,
     voteCount: 2000000,
     genreIds: [18, 80],
-    genres: [{ id: 18, name: 'Drama' }, { id: 80, name: 'Crime' }],
+    genres: [{ id: 18, name: 'Drma' }, { id: 80, name: 'Crime' }],
     runtime: 175,
     status: 'Released',
     externalIds: { imdbId: 'tt0068646' },
@@ -412,8 +428,8 @@ export const FALLBACK_MOVIES_CATALOG: TVMediaItem[] = [
     type: 'movie',
     title: 'The Dark Knight',
     overview: 'When the menace known as the Joker wreaks havoc and chaos on the people of Gotham, Batman must accept one of the greatest psychological and physical tests.',
-    posterPath: 'https://image.tmdb.org/t/p/w500/qJ2tW6WMUDux911r6m7haRef0WH.jpg',
-    backdropPath: 'https://image.tmdb.org/t/p/w1280/hqkIcbrOHL86UncnHIsHVcVmzue.jpg',
+    posterPath: proxyImageUrl('https://image.tmdb.org/t/p/w500/qJ2tW6WMUDux911r6m7haRef0WH.jpg'),
+    backdropPath: proxyBackdropUrl('https://image.tmdb.org/t/p/w1280/hqkIcbrOHL86UncnHIsHVcVmzue.jpg'),
     releaseDate: '2008-07-18',
     voteAverage: 9.0,
     voteCount: 3000000,
@@ -428,8 +444,8 @@ export const FALLBACK_MOVIES_CATALOG: TVMediaItem[] = [
     type: 'movie',
     title: 'Pulp Fiction',
     overview: 'The lives of two mob hitmen, a boxer, a gangster and his wife, and a pair of diner bandits intertwine in four tales of violence and redemption.',
-    posterPath: 'https://image.tmdb.org/t/p/w500/d5iIlFn5s0ImszYzBPb8JPIfbXD.jpg',
-    backdropPath: 'https://image.tmdb.org/t/p/w1280/suaEOtk1N1sgg2MTM7oZ42cfVp4.jpg',
+    posterPath: proxyImageUrl('https://image.tmdb.org/t/p/w500/d5iIlFn5s0ImszYzBPb8JPIfbXD.jpg'),
+    backdropPath: proxyBackdropUrl('https://image.tmdb.org/t/p/w1280/suaEOtk1N1sgg2MTM7oZ42cfVp4.jpg'),
     releaseDate: '1994-10-14',
     voteAverage: 8.9,
     voteCount: 2200000,
@@ -444,8 +460,8 @@ export const FALLBACK_MOVIES_CATALOG: TVMediaItem[] = [
     type: 'movie',
     title: 'Inception',
     overview: 'A thief who steals corporate secrets through dream-sharing technology is given the inverse task of planting an idea into the mind of a CEO.',
-    posterPath: 'https://image.tmdb.org/t/p/w500/9gk7adHYeDvHkCSEqAvQNLV5Uge.jpg',
-    backdropPath: 'https://image.tmdb.org/t/p/w1280/s3TBrRGB1iAv7gFOCNx3H31MoES.jpg',
+    posterPath: proxyImageUrl('https://image.tmdb.org/t/p/w500/9gk7adHYeDvHkCSEqAvQNLV5Uge.jpg'),
+    backdropPath: proxyBackdropUrl('https://image.tmdb.org/t/p/w1280/s3TBrRGB1iAv7gFOCNx3H31MoES.jpg'),
     releaseDate: '2010-07-16',
     voteAverage: 8.8,
     voteCount: 2800000,

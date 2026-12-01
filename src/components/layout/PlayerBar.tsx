@@ -47,6 +47,13 @@ export function PlayerBar() {
   }
 
   const handleKeyDown = (e: KeyboardEvent) => {
+    // Don't handle keys if typing in input, textarea, or contenteditable
+    if (
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLTextAreaElement ||
+      (e.target instanceof HTMLElement && e.target.isContentEditable)
+    ) return
+
     if (e.target === progressRef.current || e.target === volumeRef.current) return
 
     switch (e.key) {

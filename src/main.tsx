@@ -12,14 +12,18 @@ if ('serviceWorker' in navigator) {
   })
 }
 
-// Handle GitHub Pages SPA redirect (404.html -> root with ?/path)
+// Handle GitHub Pages SPA redirect (404.html -> root with #path)
 (function() {
   const basePath = '/gomi-services-test';
-  const search = window.location.search;
-  if (search.startsWith('?/')) {
+  const hash = window.location.hash;
+  if (hash.startsWith('#')) {
     // Replace the URL with the correct path without reload
-    const path = search.slice(2); // Remove '?/'
-    window.history.replaceState(null, '', basePath + path);
+    const path = hash.slice(1); // Remove '#'
+    if (path && path !== '/') {
+      window.history.replaceState(null, '', basePath + path);
+    } else {
+      window.history.replaceState(null, '', basePath + '/');
+    }
   }
 })();
 
