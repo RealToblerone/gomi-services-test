@@ -1,11 +1,12 @@
 import { useState, useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Tv, Music, Search, Menu, X } from 'lucide-react'
 import { useAppStore } from '@/store'
 import { cn } from '@/lib/utils'
 
 export function Navbar() {
   const { activeSection, setActiveSection, searchQuery, setSearchQuery, closeSearch } = useAppStore()
+  const navigate = useNavigate()
   const [isScrolled, setIsScrolled] = useState(false)
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
 
@@ -14,6 +15,11 @@ export function Navbar() {
     window.addEventListener('scroll', handleScroll)
     return () => window.removeEventListener('scroll', handleScroll)
   }, [])
+
+  const handleSectionChange = (section: 'tv' | 'music') => {
+    setActiveSection(section)
+    navigate(`/${section}/home`)
+  }
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -42,7 +48,7 @@ export function Navbar() {
           {/* Section Switcher - Desktop */}
           <div className="hidden md:flex items-center gap-1 bg-surface-elevated rounded-sm p-1 border border-border">
             <button
-              onClick={() => setActiveSection('tv')}
+              onClick={() => handleSectionChange('tv')}
               className={cn(
                 'flex items-center gap-2 px-4 py-2 rounded-sm text-sm font-medium transition-all duration-200',
                 activeSection === 'tv'
@@ -55,7 +61,7 @@ export function Navbar() {
               <span>TV</span>
             </button>
             <button
-              onClick={() => setActiveSection('music')}
+              onClick={() => handleSectionChange('music')}
               className={cn(
                 'flex items-center gap-2 px-4 py-2 rounded-sm text-sm font-medium transition-all duration-200',
                 activeSection === 'music'
@@ -101,7 +107,7 @@ export function Navbar() {
           <div className="md:hidden py-4 border-t border-border animate-slide-up">
             <div className="flex items-center gap-2 mb-4">
               <button
-                onClick={() => { setActiveSection('tv'); setIsMobileMenuOpen(false) }}
+                onClick={() => { handleSectionChange('tv'); setIsMobileMenuOpen(false) }}
                 className={cn(
                   'flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-sm text-sm font-medium transition-all duration-200',
                   activeSection === 'tv'
@@ -113,7 +119,7 @@ export function Navbar() {
                 <span>TV</span>
               </button>
               <button
-                onClick={() => { setActiveSection('music'); setIsMobileMenuOpen(false) }}
+                onClick={() => { handleSectionChange('music'); setIsMobileMenuOpen(false) }}
                 className={cn(
                   'flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-sm text-sm font-medium transition-all duration-200',
                   activeSection === 'music'
