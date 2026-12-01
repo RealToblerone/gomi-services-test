@@ -521,7 +521,11 @@ export const TEST_STREAMS: Record<string, { hls: string; mp4?: string; title: st
 }
 
 export function getTestStream(key: string = 'big-buck-bunny') {
-  return TEST_STREAMS[key] || TEST_STREAMS['big-buck-bunny']
+  // Hash the key to consistently pick a stream
+  const keys = Object.keys(TEST_STREAMS)
+  const hash = key.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0)
+  const streamKey = keys[hash % keys.length]
+  return TEST_STREAMS[streamKey] || TEST_STREAMS['big-buck-bunny']
 }
 
 export function getAllTestStreams() {

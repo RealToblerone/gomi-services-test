@@ -33,8 +33,8 @@ export function ScreeningRoom({ media, episode, season, skipTimes, onClose }: Sc
   const [showSettings, setShowSettings] = useState(false)
   const controlsTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // Test stream for demo
-  const stream = getTestStream('big-buck-bunny')
+  // Select test stream based on media ID for variety
+  const stream = getTestStream(media.id.split('-').pop() || 'big-buck-bunny')
 
   // Initialize HLS
   useEffect(() => {

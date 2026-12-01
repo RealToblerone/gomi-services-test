@@ -1,19 +1,30 @@
-import { Outlet } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router-dom'
 import { Navbar } from './Navbar'
 import { PlayerBar } from './PlayerBar'
 import { useAppStore } from '@/store'
 import { useEffect } from 'react'
 
 export function MainLayout() {
-  const { activeSection } = useAppStore()
+  const { activeSection, setActiveSection } = useAppStore()
+  const location = useLocation()
+
+  // Derive section from current route path
+  const currentSection = location.pathname.startsWith('/music') ? 'music' : 'tv'
+
+  // Sync store with route (for theme persistence)
+  useEffect(() => {
+    if (activeSection !== currentSection) {
+      setActiveSection(currentSection)
+    }
+  }, [currentSection, activeSection, setActiveSection])
 
   // Update document theme attribute for CSS variable switching
   useEffect(() => {
-    document.documentElement.setAttribute('data-section', activeSection)
-    document.documentElement.style.setProperty('--bg', activeSection === 'tv' ? '#0d0c0a' : '#000000')
-  }, [activeSection])
+    document.documentElement.setAttribute('data-section', currentSection)
+    document.documentElement.style.setProperty('--bg', currentSection === 'tv' ? '#0d0c0a' : '#000000')
+  }, [currentSection])
 
-  const showPlayerBar = activeSection === 'music'
+  const showPlayerBar = currentSection === 'music'
 
   return (
     <div className="min-h-screen flex flex-col">

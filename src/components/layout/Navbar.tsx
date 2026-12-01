@@ -1,25 +1,23 @@
 import { useState, useEffect } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { Tv, Music, Search, Menu, X } from 'lucide-react'
 import { useAppStore } from '@/store'
 import { cn } from '@/lib/utils'
 
 export function Navbar() {
   const { activeSection, setActiveSection, searchQuery, setSearchQuery, closeSearch } = useAppStore()
-  const navigate = useNavigate()
+  const location = useLocation()
   const [isScrolled, setIsScrolled] = useState(false)
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
+
+  // Derive current section from route
+  const currentSection = location.pathname.startsWith('/music') ? 'music' : 'tv'
 
   useEffect(() => {
     const handleScroll = () => setIsScrolled(window.scrollY > 20)
     window.addEventListener('scroll', handleScroll)
     return () => window.removeEventListener('scroll', handleScroll)
   }, [])
-
-  const handleSectionChange = (section: 'tv' | 'music') => {
-    setActiveSection(section)
-    navigate(`/${section}/home`)
-  }
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -47,32 +45,34 @@ export function Navbar() {
 
           {/* Section Switcher - Desktop */}
           <div className="hidden md:flex items-center gap-1 bg-surface-elevated rounded-sm p-1 border border-border">
-            <button
-              onClick={() => handleSectionChange('tv')}
+            <Link
+              to="/tv/home"
               className={cn(
                 'flex items-center gap-2 px-4 py-2 rounded-sm text-sm font-medium transition-all duration-200',
-                activeSection === 'tv'
+                currentSection === 'tv'
                   ? 'bg-primary text-on-primary shadow-sleeve'
                   : 'text-muted-foreground hover:text-foreground hover:bg-surface-hover'
               )}
-              aria-current={activeSection === 'tv' ? 'page' : undefined}
+              aria-current={currentSection === 'tv' ? 'page' : undefined}
+              onClick={() => setActiveSection('tv')}
             >
               <Tv className="w-4 h-4" />
               <span>TV</span>
-            </button>
-            <button
-              onClick={() => handleSectionChange('music')}
+            </Link>
+            <Link
+              to="/music/home"
               className={cn(
                 'flex items-center gap-2 px-4 py-2 rounded-sm text-sm font-medium transition-all duration-200',
-                activeSection === 'music'
+                currentSection === 'music'
                   ? 'bg-primary text-on-primary shadow-sleeve'
                   : 'text-muted-foreground hover:text-foreground hover:bg-surface-hover'
               )}
-              aria-current={activeSection === 'music' ? 'page' : undefined}
+              aria-current={currentSection === 'music' ? 'page' : undefined}
+              onClick={() => setActiveSection('music')}
             >
               <Music className="w-4 h-4" />
               <span>Music</span>
-            </button>
+            </Link>
           </div>
 
           {/* Search - Desktop */}
@@ -106,30 +106,32 @@ export function Navbar() {
         {isMobileMenuOpen && (
           <div className="md:hidden py-4 border-t border-border animate-slide-up">
             <div className="flex items-center gap-2 mb-4">
-              <button
-                onClick={() => { handleSectionChange('tv'); setIsMobileMenuOpen(false) }}
+              <Link
+                to="/tv/home"
+                onClick={() => { setActiveSection('tv'); setIsMobileMenuOpen(false) }}
                 className={cn(
                   'flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-sm text-sm font-medium transition-all duration-200',
-                  activeSection === 'tv'
+                  currentSection === 'tv'
                     ? 'bg-primary text-on-primary'
                     : 'text-muted-foreground hover:text-foreground hover:bg-surface-hover'
                 )}
               >
                 <Tv className="w-4 h-4" />
                 <span>TV</span>
-              </button>
-              <button
-                onClick={() => { handleSectionChange('music'); setIsMobileMenuOpen(false) }}
+              </Link>
+              <Link
+                to="/music/home"
+                onClick={() => { setActiveSection('music'); setIsMobileMenuOpen(false) }}
                 className={cn(
                   'flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-sm text-sm font-medium transition-all duration-200',
-                  activeSection === 'music'
+                  currentSection === 'music'
                     ? 'bg-primary text-on-primary'
                     : 'text-muted-foreground hover:text-foreground hover:bg-surface-hover'
                 )}
               >
                 <Music className="w-4 h-4" />
                 <span>Music</span>
-              </button>
+              </Link>
             </div>
             <form onSubmit={handleSearchSubmit} className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" aria-hidden="true" />

@@ -28,9 +28,16 @@ export function TVBrowse() {
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [hasMore, setHasMore] = useState(true)
-  const [query, setQuery] = useState(searchParams.get('q') || '')
-  const [type, setType] = useState(searchParams.get('type') || '')
-  const [sort, setSort] = useState(searchParams.get('sort') || 'POPULARITY_DESC')
+  const [query, setQuery] = useState('')
+  const [type, setType] = useState('')
+  const [sort, setSort] = useState('POPULARITY_DESC')
+
+  // Initialize from URL on mount
+  useEffect(() => {
+    setQuery(searchParams.get('q') || '')
+    setType(searchParams.get('type') || '')
+    setSort(searchParams.get('sort') || 'POPULARITY_DESC')
+  }, [searchParams])
 
   const search = useCallback(async (reset = true) => {
     const pageNum = reset ? 1 : page
@@ -86,13 +93,25 @@ export function TVBrowse() {
 
   useEffect(() => {
     search(true)
-  }, [query, type, sort])
+  }, [query, type, sort, search])
 
   const handleLoadMore = () => {
     if (!loading && hasMore) {
       setPage(p => p + 1)
       search(false)
     }
+  }
+
+  const handleQueryChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setQuery(e.target.value)
+  }
+
+  const handleTypeChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    setType(e.target.value)
+  }
+
+  const handleSortChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    setSort(e.target.value)
   }
 
   const handleQuerySubmit = (e: React.FormEvent) => {
@@ -109,7 +128,7 @@ export function TVBrowse() {
           <input
             type="search"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={handleQueryChange}
             placeholder="Search anime, movies, shows..."
             className="w-full pl-12 pr-4 py-3 bg-surface-elevated border border-border text-foreground placeholder:text-muted-foreground rounded-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors text-lg"
             autoComplete="off"
@@ -125,7 +144,7 @@ export function TVBrowse() {
 
           <select
             value={type}
-            onChange={(e) => setType(e.target.value)}
+            onChange={handleTypeChange}
             className="input-base py-2 px-3 text-sm min-w-[140px] bg-surface-elevated border-border"
             aria-label="Filter by type"
           >
@@ -136,7 +155,7 @@ export function TVBrowse() {
 
           <select
             value={sort}
-            onChange={(e) => setSort(e.target.value)}
+            onChange={handleSortChange}
             className="input-base py-2 px-3 text-sm min-w-[140px] bg-surface-elevated border-border"
             aria-label="Sort results"
           >
@@ -159,7 +178,7 @@ export function TVBrowse() {
           <Search className="w-16 h-16 mx-auto text-muted-foreground/50 mb-4" />
           <h2 className="font-display text-xl font-bold mb-2">No results found</h2>
           <p className="text-muted-foreground mb-6">Try adjusting your search or filters.</p>
-          <button onClick={() => { setQuery(''); setType(''); setSort('POPULARITY_DESC'); search(true) }} className="btn-secondary">
+          <button onClick={() => { handleQueryChange({ target: { value: '' } } as any); setType(''); setSort('POPULARITY_DESC'); search(true) }} className="btn-secondary">
             <X className="w-4 h-4 mr-2" />
             Clear filters
           </button>

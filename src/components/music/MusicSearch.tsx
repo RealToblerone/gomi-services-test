@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Search, X, Music, Users, Layout } from 'lucide-react'
-import type { MusicTrack, MusicSearchResult } from '@/types'
+import type { MusicSearchResult } from '@/types'
 import { MusicTrackRow } from './MusicTrackRow'
 import { searchAllMusic, FALLBACK_TRACKS } from '@/services/musicApi'
 import { useMusicStore } from '@/store'
@@ -9,11 +9,16 @@ import { cn } from '@/lib/utils'
 
 export function MusicSearch() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const [query, setQuery] = useState(searchParams.get('q') || '')
+  const [query, setQuery] = useState('')
   const [results, setResults] = useState<MusicSearchResult>({ tracks: [], artists: [], albums: [], playlists: [] })
   const [loading, setLoading] = useState(false)
   const [activeTab, setActiveTab] = useState<'tracks' | 'artists' | 'albums' | 'playlists'>('tracks')
-  const { setCurrentTrack } = useMusicStore()
+
+  // Initialize query from URL on mount
+  useEffect(() => {
+    const initialQuery = searchParams.get('q') || ''
+    setQuery(initialQuery)
+  }, [searchParams])
 
   const search = useCallback(async () => {
     if (!query.trim()) {
@@ -26,6 +31,7 @@ export function MusicSearch() {
       const data = await searchAllMusic(query)
       setResults(data)
 
+      // Update URL without triggering re-render
       const params = new URLSearchParams()
       params.set('q', query)
       setSearchParams(params, { replace: true })
@@ -41,24 +47,21 @@ export function MusicSearch() {
     }
   }, [query, setSearchParams])
 
-  useEffect(() => {
-    const initialQuery = searchParams.get('q') || ''
-    setQuery(initialQuery)
-    if (initialQuery) {
-      search()
-    }
-  }, [searchParams, search])
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     search()
   }
 
-  const handlePlayTrack = (track: MusicTrack) => {
-    const allTracks = results.tracks
-    const index = allTracks.findIndex(t => t.id === track.id)
-    setCurrentTrack(track, allTracks, index)
+  const handleQueryChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setQuery(e.target.value)
   }
+
+  const handlePlayTrack = useCallback((track: typeof FALLBACK_TRACKS[0]) => {
+    const { setCurrentTrack, play, addToQueue } = useMusicStore.getState()
+    setCurrentTrack(track)
+    play()
+    addToQueue(track)
+  }, [])
 
   const renderTracks = () => (
     <div className="space-y-1" role="list" aria-label="Tracks">
@@ -130,7 +133,7 @@ export function MusicSearch() {
         <input
           type="search"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={handleQueryChange}
           placeholder="Search songs, artists, albums, playlists..."
           className="w-full pl-14 pr-4 py-4 bg-surface-elevated border border-border text-foreground placeholder:text-muted-foreground rounded-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors text-lg"
           autoComplete="off"
@@ -139,7 +142,7 @@ export function MusicSearch() {
         {query && (
           <button
             type="button"
-            onClick={() => { setQuery(''); setResults({ tracks: [], artists: [], albums: [], playlists: [] }); }}
+            onClick={() => { handleQueryChange({ target: { value: '' } } as any); setResults({ tracks: [], artists: [], albums: [], playlists: [] }); }}
             className="absolute right-4 top-1/2 -translate-y-1/2 p-2 text-muted-foreground hover:text-foreground"
             aria-label="Clear search"
           >
