@@ -1,0 +1,37 @@
+{
+  "name": "Gomi Services - TV & Music",
+  "short_name": "Gomi Services",
+  "description": "Unified TV screening room and music player with archival aesthetics",
+  "start_url": "/gomi-services-test/",
+  "display": "standalone",
+  "background_color": "#0d0c0a",
+  "theme_color": "#0d0c0a",
+  "orientation": "portrait-primary",
+  "scope": "/gomi-services-test/",
+  "icons": [
+    {
+      "src": "/gomi-services-test/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["entertainment", "music", "video"],
+  "screenshots": [],
+  "shortcuts": [
+    {
+      "name": "TV Section",
+      "short_name": "TV",
+      "description": "Browse movies, shows, and anime",
+      "url": "/gomi-services-test/tv/home",
+      "icons": [{ "src": "/gomi-services-test/favicon.svg", "sizes": "96x96" }]
+    },
+    {
+      "name": "Music Section",
+      "short_name": "Music",
+      "description": "Play music and manage playlists",
+      "url": "/gomi-services-test/music/home",
+      "icons": [{ "src": "/gomi-services-test/favicon.svg", "sizes": "96x96" }]
+    }
+  ]
+}
