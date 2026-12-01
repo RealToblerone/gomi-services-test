@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Redirecting...</title>
+  <script>
+    // GitHub Pages SPA redirect fix
+    // This script redirects 404s to the root with the path preserved
+    // so React Router can handle the route client-side
+    (function() {
+      var path = window.location.pathname;
+      var basePath = '/gomi-services-test';
+
+      // If we're already at the root or this is the 404 page itself, don't redirect
+      if (path === basePath || path === basePath + '/' || path === basePath + '/404.html') {
+        return;
+      }
+
+      // Remove the base path and redirect to root with the path as hash
+      var hashPath = path.replace(basePath, '') || '/';
+      window.location.href = basePath + '/?/' + hashPath;
+    })();
+  </script>
+</head>
+<body>
+  <p>Redirecting to main app...</p>
+</body>
+</html>
