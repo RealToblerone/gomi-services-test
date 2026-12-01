@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Play, Bookmark, Clock } from 'lucide-react'
 import type { TVMediaItem } from '@/types'
@@ -28,6 +29,9 @@ export function MediaCard({
 
   const s = sizes[size]
   const imageUrl = item.posterPath || `https://via.placeholder.com/200x300/1c1915/2b2620?text=${encodeURIComponent(item.title)}`
+  const fallbackImage = `https://via.placeholder.com/200x300/1c1915/2b2620?text=${encodeURIComponent(item.title)}`
+
+  const [imgError, setImgError] = useState(false)
   const year = item.releaseDate?.split('-')[0] || item.firstAirDate?.split('-')[0] || ''
   const rating = item.voteAverage ? (item.voteAverage * 10).toFixed(0) : ''
 
@@ -40,10 +44,12 @@ export function MediaCard({
       <Card variant="hover" padding="none" className={cn(s.width, 'flex flex-col')}>
         <div className="relative aspect-[2/3] overflow-hidden">
           <img
-            src={imageUrl}
+            src={imgError ? fallbackImage : imageUrl}
             alt=""
             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
             loading="lazy"
+            crossOrigin="anonymous"
+            onError={() => setImgError(true)}
           />
 
           {/* Overlay Controls */}
@@ -115,16 +121,20 @@ export function HeroCard({
   onPlay,
 }: { item: TVMediaItem; onPlay?: (item: TVMediaItem) => void }) {
   const imageUrl = item.backdropPath || item.posterPath || `https://via.placeholder.com/1280x720/1c1915/2b2620?text=${encodeURIComponent(item.title)}`
+  const fallbackImage = `https://via.placeholder.com/1280x720/1c1915/2b2620?text=${encodeURIComponent(item.title)}`
+  const [imgError, setImgError] = useState(false)
   const year = item.releaseDate?.split('-')[0] || item.firstAirDate?.split('-')[0] || ''
   const rating = item.voteAverage ? (item.voteAverage * 10).toFixed(0) : ''
 
   return (
     <article className="relative aspect-video w-full overflow-hidden rounded-sm obi-frame group">
       <img
-        src={imageUrl}
+        src={imgError ? fallbackImage : imageUrl}
         alt=""
         className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-[1.02]"
         loading="eager"
+        crossOrigin="anonymous"
+        onError={() => setImgError(true)}
       />
 
       <div className="absolute inset-0 bg-gradient-to-t from-black via-black/20 to-transparent" />

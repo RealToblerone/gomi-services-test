@@ -107,6 +107,8 @@ export function MusicTrackRow({
         alt=""
         className="w-10 h-10 rounded-sm object-cover shadow-sm flex-shrink-0"
         loading="lazy"
+        crossOrigin="anonymous"
+        onError={(e) => { e.currentTarget.src = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAiIGhlaWdodD0iNDAiIHZpZXdCb3g9IjAgMCA0MCA0MCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iNDAiIGhlaWdodD0iNDAiIGZpbGw9IiMxODAxODEiLz48L3N2Zz4=' }}
       />
 
       {/* Track Info */}
@@ -172,7 +174,7 @@ export function CompactTrackRow({ track, index }: { track: MusicTrack; index: nu
       <span className={cn('text-xs font-mono tabular-nums w-6 text-right', isCurrent ? 'text-primary' : 'text-muted-foreground')}>
         {isCurrent ? (isPlaying ? '▶' : `${index + 1}.`) : `${index + 1}.`}
       </span>
-      <img src={track.coverUrl} alt="" className="w-8 h-8 rounded object-cover" loading="lazy" />
+      <img src={track.coverUrl} alt="" className="w-8 h-8 rounded object-cover" loading="lazy" crossOrigin="anonymous" onError={(e) => { e.currentTarget.src = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAiIGhlaWdodD0iNDAiIHZpZXdCb3g9IjAgMCA0MCA0MCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iNDAiIGhlaWdodD0iNDAiIGZpbGw9IiMxODAxODEiLz48L3N2Zz4=' }} />
       <div className="flex-1 min-w-0 overflow-hidden">
         <p className={cn('text-sm font-medium truncate', isCurrent ? 'text-primary' : 'text-foreground')}>{track.title}</p>
         <p className="text-xs text-muted-foreground truncate">{track.artist}</p>
