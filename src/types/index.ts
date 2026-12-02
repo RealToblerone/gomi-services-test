@@ -4,6 +4,7 @@
 
 export interface TVMediaItem {
   id: string
+  tmdbId: number
   type: 'movie' | 'tv' | 'anime'
   title: string
   originalTitle?: string
@@ -25,6 +26,8 @@ export interface TVMediaItem {
   credits?: TVCredits
   videos?: TVVideo[]
   externalIds?: TVExternalIds
+  originCountry?: string[]
+  originalLanguage?: string
 }
 
 export interface TVGenre {

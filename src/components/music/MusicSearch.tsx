@@ -1,16 +1,23 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Search, X, Music, Users, Layout, Play } from 'lucide-react'
-import type { MusicSearchResult } from '@/types'
+import type { MusicTrack } from '@/types'
 import { MusicTrackRow } from './MusicTrackRow'
-import { searchAllMusic, FALLBACK_TRACKS } from '@/services/musicApi'
+import { searchAllMusic, FALLBACK_TRACKS } from '@/services/music.js'
 import { useMusicStore } from '@/store'
 import { cn } from '@/lib/utils'
+
+interface SearchResult {
+  tracks: MusicTrack[]
+  artists: { id: string; name: string; imageUrl: string; externalUrl?: string }[]
+  albums: { id: string; name: string; artist: string; artistId?: string; coverUrl: string; releaseDate: string; totalTracks: number; externalUrl?: string }[]
+  playlists: { id: string; name: string; songs: MusicTrack[]; createdAt: number }[]
+}
 
 export function MusicSearch() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [query, setQuery] = useState('')
-  const [results, setResults] = useState<MusicSearchResult>({ tracks: [], artists: [], albums: [], playlists: [] })
+  const [results, setResults] = useState<SearchResult>({ tracks: [], artists: [], albums: [], playlists: [] })
   const [loading, setLoading] = useState(false)
   const [activeTab, setActiveTab] = useState<'tracks' | 'artists' | 'albums' | 'playlists'>('tracks')
   const { setCurrentTrack, play, addToQueue } = useMusicStore()
@@ -57,16 +64,31 @@ export function MusicSearch() {
     setQuery(e.target.value)
   }
 
-  const handlePlayTrack = useCallback((track: typeof FALLBACK_TRACKS[0]) => {
+  const handlePlayTrack = useCallback((track: MusicTrack) => {
     setCurrentTrack(track)
     play()
     addToQueue(track)
   }, [setCurrentTrack, play, addToQueue])
 
-  const handleAlbumClick = useCallback(async (album: typeof results.albums[0]) => {
+  const handleAlbumClick = useCallback(async (album: SearchResult['albums'][0]) => {
     // Search for tracks from this album and play the first one
     try {
       const data = await searchAllMusic(`${album.artist} ${album.name}`)
+      if (data.tracks.length > 0) {
+        const track = data.tracks[0]
+        setCurrentTrack(track)
+        play()
+        addToQueue(track)
+      }
+    } catch {
+      // Ignore errors
+    }
+  }, [setCurrentTrack, play, addToQueue])
+
+  const handleArtistClick = useCallback(async (artist: SearchResult['artists'][0]) => {
+    // Search for tracks by this artist and play the first one
+    try {
+      const data = await searchAllMusic(artist.name)
       if (data.tracks.length > 0) {
         const track = data.tracks[0]
         setCurrentTrack(track)
@@ -92,21 +114,6 @@ export function MusicSearch() {
       ))}
     </div>
   )
-
-  const handleArtistClick = useCallback(async (artist: typeof results.artists[0]) => {
-    // Search for tracks by this artist and play the first one
-    try {
-      const data = await searchAllMusic(artist.name)
-      if (data.tracks.length > 0) {
-        const track = data.tracks[0]
-        setCurrentTrack(track)
-        play()
-        addToQueue(track)
-      }
-    } catch {
-      // Ignore errors
-    }
-  }, [setCurrentTrack, play, addToQueue])
 
   const renderArtists = () => (
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5" role="list" aria-label="Artists">
@@ -161,12 +168,12 @@ export function MusicSearch() {
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" role="list" aria-label="Playlists">
       {results.playlists.map((playlist) => (
         <article key={playlist.id} className="card-base p-4 group hover:border-primary/50 hover:shadow-sleeve transition-all" role="listitem">
-          <div className="aspect-square overflow-hidden rounded-sm mb-3 relative">
-            <img src={playlist.coverUrl} alt="" className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" loading="lazy" />
+          <div className="aspect-square overflow-hidden rounded-sm mb-3 relative bg-surface-elevated">
+            <Music className="w-12 h-12 text-muted-foreground mx-auto my-auto" />
           </div>
           <h3 className="font-medium text-foreground truncate mb-1">{playlist.name}</h3>
-          <p className="text-sm text-muted-foreground truncate">{playlist.ownerName}</p>
-          <p className="text-xs text-muted-foreground mt-1">{playlist.trackCount} songs</p>
+          <p className="text-sm text-muted-foreground truncate">{playlist.songs.length} songs</p>
+          <p className="text-xs text-muted-foreground mt-1">Created: {new Date(playlist.createdAt).toLocaleDateString()}</p>
         </article>
       ))}
     </div>

@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { Play, Heart, Plus, Music, Layout, Trash2, Edit2, Download, Upload, X } from 'lucide-react'
-import type { MusicPlaylist } from '@/types'
+import { Play, Heart, Plus, Music, Layout, Trash2, Download, Upload, X, Shuffle } from 'lucide-react'
 import { MusicTrackRow, CompactTrackRow } from './MusicTrackRow'
 import { useMusicStore } from '@/store'
 import { formatDuration } from '@/lib/utils'
@@ -10,19 +9,20 @@ import { cn } from '@/lib/utils'
 export function MusicLibrary() {
   const { subTab } = useParams<{ subTab?: string }>()
   const navigate = useNavigate()
-  const { playlists, likedSongs, setCurrentTrack, updatePlaylist, deletePlaylist, addPlaylist, exportData, importData, clearAllData } = useMusicStore()
+  const { playlists, likedSongs, setCurrentTrack, deletePlaylist, addPlaylist, exportData, importData, clearAllData } = useMusicStore()
   const [activeTab, setActiveTab] = useState(subTab || 'playlists')
   const [showCreatePlaylist, setShowCreatePlaylist] = useState(false)
   const [newPlaylistName, setNewPlaylistName] = useState('')
   const [importJson, setImportJson] = useState('')
   const [showImportExport, setShowImportExport] = useState(false)
 
+  // Find current playlist - if subTab is a playlist ID, use that, otherwise use liked or first playlist
   const currentPlaylist = playlists.find(p => p.id === activeTab) || playlists[0]
 
   const handleCreatePlaylist = (e: React.FormEvent) => {
     e.preventDefault()
     if (!newPlaylistName.trim()) return
-    const id = addPlaylist({ name: newPlaylistName.trim(), description: '', coverUrl: '', tracks: [], trackCount: 0, durationSec: 0, isPublic: false, isOwner: true, ownerName: 'You' })
+    const id = addPlaylist(newPlaylistName.trim())
     navigate(`/music/library/${id}`)
     setShowCreatePlaylist(false)
     setNewPlaylistName('')
@@ -49,20 +49,33 @@ export function MusicLibrary() {
     URL.revokeObjectURL(url)
   }
 
-  const handlePlayPlaylist = (playlist: MusicPlaylist) => {
-    if (playlist.tracks.length > 0) {
-      setCurrentTrack(playlist.tracks[0], playlist.tracks, 0)
+  const handlePlayPlaylist = (playlist: any) => {
+    if (playlist.songs.length > 0) {
+      setCurrentTrack(playlist.songs[0], playlist.songs, 0)
     }
   }
 
-  const renderPlaylistTracks = (playlist: MusicPlaylist) => {
-    if (playlist.tracks.length === 0) {
+  const handlePlayLikedSongs = () => {
+    if (likedSongs.length > 0) {
+      setCurrentTrack(likedSongs[0], likedSongs, 0)
+    }
+  }
+
+  const handleShufflePlaylist = (playlist: any) => {
+    if (playlist.songs.length > 0) {
+      const shuffled = [...playlist.songs].sort(() => Math.random() - 0.5)
+      setCurrentTrack(shuffled[0], shuffled, 0)
+    }
+  }
+
+  const renderPlaylistTracks = (playlist: any) => {
+    if (playlist.songs.length === 0) {
       return (
         <div className="text-center py-12">
           <Music className="w-12 h-12 mx-auto text-muted-foreground/50 mb-4" />
           <h3 className="font-medium text-foreground mb-2">This playlist is empty</h3>
           <p className="text-muted-foreground mb-4">Drag songs here or use "Add to playlist" from any track.</p>
-          <button className="btn-primary" onClick={() => navigate('/music/search')}>
+          <button onClick={() => navigate('/music/search')} className="btn-primary">
             <Plus className="w-4 h-4 mr-2" />
             Find Music
           </button>
@@ -72,7 +85,7 @@ export function MusicLibrary() {
 
     return (
       <div className="space-y-1" role="list" aria-label={`${playlist.name} tracks`}>
-        {playlist.tracks.map((track, index) => (
+        {playlist.songs.map((track: any, index: number) => (
           <CompactTrackRow key={track.id} track={track} index={index} />
         ))}
       </div>
@@ -136,12 +149,12 @@ export function MusicLibrary() {
               <p className="text-muted-foreground">{likedSongs.length} songs • {formatDuration(likedSongs.reduce((sum, t) => sum + t.durationSec, 0))}</p>
             </div>
             <div className="flex gap-3">
-              <button onClick={() => likedSongs.length > 0 && handlePlayPlaylist({ ...currentPlaylist, tracks: likedSongs })} className="btn-primary gap-2">
+              <button onClick={handlePlayLikedSongs} disabled={likedSongs.length === 0} className="btn-primary gap-2">
                 <Play className="w-5 h-5" />
                 Play All
               </button>
-              <button className="btn-secondary gap-2">
-                <Play className="w-5 h-5" />
+              <button onClick={() => handleShufflePlaylist({ ...currentPlaylist, tracks: likedSongs })} disabled={likedSongs.length === 0} className="btn-secondary gap-2">
+                <Shuffle className="w-5 h-5" />
                 Shuffle Play
               </button>
             </div>
@@ -160,7 +173,7 @@ export function MusicLibrary() {
           ) : (
             <div className="space-y-1" role="list" aria-label="Liked songs">
               {likedSongs.map((track, index) => (
-                <MusicTrackRow key={track.id} track={track} index={index} showArtist={true} showAlbum={true} onPlay={() => handlePlayPlaylist({ ...currentPlaylist, tracks: likedSongs })} />
+                <MusicTrackRow key={track.id} track={track} index={index} showArtist={true} showAlbum={true} onPlay={handlePlayLikedSongs} />
               ))}
             </div>
           )}
@@ -186,19 +199,16 @@ export function MusicLibrary() {
               )}
             </div>
             <div className="flex items-center gap-3 shrink-0">
-              <button onClick={() => handlePlayPlaylist(currentPlaylist!)} disabled={currentPlaylist?.tracks.length === 0} className="btn-primary gap-2 px-6 py-3 text-lg">
+              <button onClick={() => handlePlayPlaylist(currentPlaylist!)} disabled={currentPlaylist?.songs.length === 0} className="btn-primary gap-2 px-6 py-3 text-lg">
                 <Play className="w-6 h-6" />
                 Play
               </button>
-              <button className="btn-secondary gap-2 px-4 py-2">
-                <Play className="w-5 h-5" />
+              <button onClick={() => handleShufflePlaylist(currentPlaylist!)} disabled={currentPlaylist?.songs.length === 0} className="btn-secondary gap-2 px-4 py-2">
+                <Shuffle className="w-5 h-5" />
                 Shuffle
               </button>
               {currentPlaylist?.id !== 'liked' && currentPlaylist?.id !== 'default' && (
                 <>
-                  <button onClick={() => updatePlaylist(currentPlaylist!.id, { ...currentPlaylist!, name: prompt('New name:', currentPlaylist!.name) || currentPlaylist!.name })} className="btn-ghost p-2" aria-label="Edit playlist">
-                    <Edit2 className="w-5 h-5" />
-                  </button>
                   <button onClick={() => { if (confirm('Delete this playlist?')) deletePlaylist(currentPlaylist!.id) }} className="btn-ghost p-2 text-red-500 hover:bg-red-500/10" aria-label="Delete playlist">
                     <Trash2 className="w-5 h-5" />
                   </button>

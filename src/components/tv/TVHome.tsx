@@ -1,221 +1,423 @@
-import { useState, useEffect } from 'react'
-import { Link } from 'react-router-dom'
-import { ChevronRight, ChevronLeft, Filter, Sparkles, Star, Film, Tv, BookOpen } from 'lucide-react'
-import type { TVMediaItem } from '@/types'
-import { MediaCard, HeroCard } from './MediaCard'
-import { searchAniList, FALLBACK_ANIME_CATALOG, FALLBACK_MOVIES_CATALOG } from '@/services/tvApi'
-import { cn } from '@/lib/utils'
+import { useEffect, useState, useCallback } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { Play, Star, Clock, ChevronRight, Heart } from 'lucide-react'
+import { useTVStore } from '@/store'
+import { MediaCard } from './MediaCard'
+import { formatDuration, formatNumber } from '@/lib/utils'
+import {
+  fetchTrending,
+  fetchDiscover,
+  GENRES,
+  SPECIAL_CATEGORIES,
+  normalizeMediaItem,
+  getBackdropUrl,
+  getPosterUrl,
+  getPlaceholderSvg,
+} from '@/services/tmdb.js'
 
-const GENRE_CATEGORIES: { key: string; label: string; icon: React.ReactNode; genres: string[] }[] = [
-  { key: 'action', label: 'Action', icon: <Film className="w-4 h-4" />, genres: ['Action', 'Adventure'] },
-  { key: 'drama', label: 'Drama', icon: <Tv className="w-4 h-4" />, genres: ['Drama', 'Mystery', 'Psychological', 'Thriller'] },
-  { key: 'fantasy', label: 'Fantasy', icon: <Sparkles className="w-4 h-4" />, genres: ['Fantasy', 'Supernatural', 'Magic'] },
-  { key: 'scifi', label: 'Sci-Fi', icon: <BookOpen className="w-4 h-4" />, genres: ['Sci-Fi', 'Mecha', 'Cyberpunk'] },
-  { key: 'comedy', label: 'Comedy', icon: <Star className="w-4 h-4" />, genres: ['Comedy', 'Slice of Life', 'Parody'] },
-  { key: 'romance', label: 'Romance', icon: <Sparkles className="w-4 h-4" />, genres: ['Romance', 'School', 'Josei'] },
-]
+interface ContentRowProps {
+  title: string
+  items: any[]
+  genreId?: number
+  sortBy?: string
+}
+
+function ContentRow({ title, items, genreId, sortBy }: ContentRowProps) {
+  if (!items.length) return null
+
+  return (
+    <section className="py-6" aria-labelledby={title.toLowerCase().replace(/\s+/g, '-')}>
+      <div className="flex items-center justify-between px-4 mb-4">
+        <h2 className="font-display text-xl font-bold text-foreground">{title}</h2>
+        {genreId !== undefined && (
+          <Link
+            to={`/tv/browse${genreId < 0 ? `?special=${genreId}` : `?genre=${genreId}`}${sortBy ? `&sort=${sortBy}` : ''}`}
+            className="text-sm text-primary hover:underline flex items-center gap-1"
+          >
+            View all
+            <ChevronRight className="w-4 h-4" />
+          </Link>
+        )}
+      </div>
+      <div className="rail-scroll px-4" role="list" aria-label={title}>
+        {items.slice(0, 20).map((item) => (
+          <MediaCard
+            key={item.id}
+            item={item}
+            size="medium"
+            showControls={true}
+          />
+        ))}
+      </div>
+    </section>
+  )
+}
 
 export function TVHome() {
-  const [heroItems, setHeroItems] = useState<TVMediaItem[]>([])
-  const [trending, setTrending] = useState<TVMediaItem[]>([])
-  const [topRated, setTopRated] = useState<TVMediaItem[]>([])
-  const [anime, setAnime] = useState<TVMediaItem[]>([])
-  const [movies, setMovies] = useState<TVMediaItem[]>([])
+  const navigate = useNavigate()
+  const { getContinueWatching, getWatchlist, registerVidLinkListener, unregisterVidLinkListener } = useTVStore()
+
+  const [heroItems, setHeroItems] = useState<any[]>([])
+  const [trendingMovies, setTrendingMovies] = useState<any[]>([])
+  const [trendingTV, setTrendingTV] = useState<any[]>([])
+  const [continueWatching, setContinueWatching] = useState<any[]>([])
+  const [watchlist, setWatchlist] = useState<any[]>([])
+  const [genreRows, setGenreRows] = useState<Array<{genre: any, items: any[]}>>([])
   const [loading, setLoading] = useState(true)
-  const [activeGenre, setActiveGenre] = useState<string | null>(null)
-  const [filteredItems, setFilteredItems] = useState<TVMediaItem[]>([])
-  const [heroIndex, setHeroIndex] = useState(0)
+  const [error, setError] = useState<string | null>(null)
+  const [activeHeroIndex, setActiveHeroIndex] = useState(0)
 
-  const allItems = [...trending, ...topRated, ...anime, ...movies]
-
-  // Load data on mount
+  // Register VidLink listener for continue watching sync
   useEffect(() => {
-    async function loadData() {
+    registerVidLinkListener()
+    return () => unregisterVidLinkListener()
+  }, [registerVidLinkListener, unregisterVidLinkListener])
+
+  // Load continue watching and watchlist from localStorage
+  useEffect(() => {
+    const cw = getContinueWatching()
+    const wl = getWatchlist()
+    setContinueWatching(cw)
+    setWatchlist(wl)
+  }, [getContinueWatching, getWatchlist])
+
+  // Fetch data
+  const loadData = useCallback(async () => {
+    try {
       setLoading(true)
-      try {
-        // Try API first, fallback to static data
-        const [animeRes, trendingRes, topRatedRes] = await Promise.allSettled([
-          searchAniList({ type: 'ANIME', sort: ['POPULARITY_DESC'], perPage: 20 }),
-          searchAniList({ type: 'ANIME', sort: ['TRENDING_DESC'], perPage: 20 }),
-          searchAniList({ type: 'ANIME', sort: ['SCORE_DESC'], perPage: 20 }),
-        ])
+      setError(null)
 
-        const animeData = animeRes.status === 'fulfilled' ? animeRes.value.results : FALLBACK_ANIME_CATALOG
-        const trendingData = trendingRes.status === 'fulfilled' ? trendingRes.value.results : FALLBACK_ANIME_CATALOG.slice(0, 10)
-        const topRatedData = topRatedRes.status === 'fulfilled' ? topRatedRes.value.results : FALLBACK_ANIME_CATALOG.slice(3, 13)
+      const [heroRes, trendingMoviesRes, trendingTVRes] = await Promise.allSettled([
+        fetchTrending('all', 'week', 1),
+        fetchTrending('movie', 'week', 1),
+        fetchTrending('tv', 'week', 1),
+      ])
 
-        setAnime(animeData)
-        setTrending(trendingData)
-        setTopRated(topRatedData)
-        setMovies(FALLBACK_MOVIES_CATALOG)
-        setHeroItems([...animeData.slice(0, 5), ...FALLBACK_MOVIES_CATALOG.slice(0, 3)])
-      } catch {
-        // Full fallback
-        setAnime(FALLBACK_ANIME_CATALOG)
-        setTrending(FALLBACK_ANIME_CATALOG.slice(0, 10))
-        setTopRated(FALLBACK_ANIME_CATALOG.slice(3, 13))
-        setMovies(FALLBACK_MOVIES_CATALOG)
-        setHeroItems([...FALLBACK_ANIME_CATALOG.slice(0, 5), ...FALLBACK_MOVIES_CATALOG.slice(0, 3)])
-      } finally {
-        setLoading(false)
+      if (heroRes.status === 'fulfilled') {
+        const items = (heroRes.value.results || [])
+          .filter((i: any) => i.backdrop_path && (i.title || i.name) && i.overview)
+          .slice(0, 6)
+          .map((item: any) => normalizeMediaItem(item))
+        setHeroItems(items)
       }
+
+      if (trendingMoviesRes.status === 'fulfilled') {
+        setTrendingMovies((trendingMoviesRes.value.results || []).slice(0, 20).map((item: any) => normalizeMediaItem(item, 'movie')))
+      }
+
+      if (trendingTVRes.status === 'fulfilled') {
+        setTrendingTV((trendingTVRes.value.results || []).slice(0, 20).map((item: any) => normalizeMediaItem(item, 'tv')))
+      }
+
+      // Load genre rows for TV (Anime, Action, Drama, Sci-Fi, etc.)
+      const tvGenres = [...GENRES.tv.slice(0, 4), ...SPECIAL_CATEGORIES.tv.slice(0, 3)]
+      const genrePromises = tvGenres.map(async (genre) => {
+        try {
+          const res = await fetchDiscover('tv', { genreId: genre.id }, 1)
+          return { genre, items: (res.results || []).slice(0, 20).map((item: any) => normalizeMediaItem(item, 'tv')) }
+        } catch {
+          return { genre, items: [] }
+        }
+      })
+      const rows = await Promise.all(genrePromises)
+      setGenreRows(rows.filter(r => r.items.length > 0))
+
+    } catch (e) {
+      setError('Failed to load content. Check your connection or API key.')
+      console.error(e)
+    } finally {
+      setLoading(false)
     }
-    loadData()
   }, [])
 
-  // Filter items by genre
   useEffect(() => {
-    if (!activeGenre) {
-      setFilteredItems([])
-      return
-    }
-    const genre = GENRE_CATEGORIES.find(g => g.key === activeGenre)
-    if (!genre) return
+    loadData()
+  }, [loadData])
 
-    const filtered = allItems.filter(item =>
-      item.genres?.some(g => genre.genres.includes(g.name))
-    )
-    setFilteredItems(filtered)
-  }, [activeGenre, allItems])
-
-  // Hero carousel auto-advance
+  // Auto-advance hero
   useEffect(() => {
-    if (heroItems.length <= 1) return
+    if (heroItems.length < 2) return
     const interval = setInterval(() => {
-      setHeroIndex(prev => (prev + 1) % heroItems.length)
-    }, 6000)
+      setActiveHeroIndex(prev => (prev + 1) % heroItems.length)
+    }, 7000)
     return () => clearInterval(interval)
   }, [heroItems.length])
 
-  const handleHeroNext = () => setHeroIndex(prev => (prev + 1) % heroItems.length)
-  const handleHeroPrev = () => setHeroIndex(prev => (prev - 1 + heroItems.length) % heroItems.length)
+  const handleHeroPlay = (item: any) => {
+    if (item.type === 'tv') {
+      navigate(`/tv/${item.tmdbId}/1/1`)
+    } else {
+      navigate(`/tv/movie/${item.tmdbId}`)
+    }
+  }
 
-  const currentHero = heroItems[heroIndex]
-
-  const renderRail = (title: string, items: TVMediaItem[], showViewAll = true) => {
-    if (items.length === 0) return null
+  if (loading) {
     return (
-      <section className="mb-12" aria-labelledby={title.toLowerCase().replace(/\s+/g, '-')}>
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="font-display text-xl font-bold text-foreground">{title}</h2>
-          {showViewAll && (
-            <Link to={`/tv/browse?section=${title.toLowerCase()}`} className="px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-surface-hover transition-colors rounded-sm flex items-center gap-1">
-              View all <ChevronRight className="w-4 h-4" />
-            </Link>
-          )}
-        </div>
-        <div className="flex gap-4 overflow-x-auto pb-4 no-scrollbar" role="list" aria-label={title}>
-          {items.slice(0, 20).map((item) => (
-            <MediaCard key={item.id} item={item} size="medium" />
-          ))}
-        </div>
-      </section>
+      <div className="section-container space-y-8" role="status" aria-label="Loading home">
+        {/* Hero skeleton */}
+        <div className="relative aspect-video w-full overflow-hidden rounded-sm bg-surface-elevated animate-pulse" />
+        {/* Row skeletons */}
+        {[...Array(4)].map((_, i) => (
+          <section key={i} className="py-6">
+            <div className="flex items-center justify-between px-4 mb-4">
+              <div className="h-6 w-32 bg-surface-elevated rounded animate-pulse" />
+            </div>
+            <div className="rail-scroll px-4">
+              {[...Array(8)].map((_, j) => (
+                <div key={j} className="w-32 h-46 bg-surface-elevated rounded-sm animate-pulse" />
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="section-container text-center py-16">
+        <div className="text-red-500 mb-4">⚠️</div>
+        <h2 className="font-display text-xl font-bold mb-2">Unable to Load Content</h2>
+        <p className="text-muted-foreground mb-4">{error}</p>
+        <p className="text-sm text-muted-foreground">
+          Make sure you've set your TMDB API key in <code>.env</code> as <code>VITE_TMDB_API_KEY</code>
+        </p>
+        <button onClick={loadData} className="btn-primary mt-4">Retry</button>
+      </div>
     )
   }
 
   return (
-    <div className="section-container">
-      {/* Hero Section */}
-      <section className="mb-12" aria-label="Featured">
-        {currentHero && <HeroCard item={currentHero} />}
-
-        {heroItems.length > 1 && (
-          <div className="flex items-center justify-center gap-2 mt-4">
-            <button
-              onClick={handleHeroPrev}
-              className="p-2 rounded-full bg-surface/80 backdrop-blur-sm text-foreground hover:bg-surface-hover transition-colors"
-              aria-label="Previous featured"
-            >
-              <ChevronLeft className="w-5 h-5" />
-            </button>
-            <div className="flex gap-1.5">
-              {heroItems.map((_, i) => (
-                <button
-                  key={i}
-                  onClick={() => setHeroIndex(i)}
-                  className={cn(
-                    'w-2 h-2 rounded-full transition-all duration-300',
-                    i === heroIndex ? 'bg-primary w-6' : 'bg-border-hairline hover:bg-primary/50'
-                  )}
-                  aria-label={`Go to featured item ${i + 1}`}
-                  aria-current={i === heroIndex ? 'true' : 'false'}
+    <div className="section-container space-y-8" role="main">
+      {/* ── Hero Banner ── */}
+      {heroItems.length > 0 && (
+        <section className="relative" aria-label="Trending now">
+          <div className="relative aspect-[21/9] w-full overflow-hidden rounded-sm">
+            {heroItems.map((item, i) => (
+              <div
+                key={item.id}
+                className={`absolute inset-0 transition-opacity duration-700 ${
+                  i === activeHeroIndex ? 'opacity-100 z-10' : 'opacity-0'
+                }`}
+              >
+                <img
+                  // @ts-ignore
+                  src={getBackdropUrl(item.backdropPath, 'w1280') || getPlaceholderSvg(item.title, 1280, 720)}
+                  alt={item.title}
+                  className="w-full h-full object-cover"
+                  loading={i === 0 ? 'eager' : 'lazy'}
+                  // @ts-ignore
+                  onError={(e) => { e.currentTarget.src = getPlaceholderSvg(item.title, 1280, 720) }}
                 />
-              ))}
-            </div>
-            <button
-              onClick={handleHeroNext}
-              className="p-2 rounded-full bg-surface/80 backdrop-blur-sm text-foreground hover:bg-surface-hover transition-colors"
-              aria-label="Next featured"
-            >
-              <ChevronRight className="w-5 h-5" />
-            </button>
-          </div>
-        )}
-      </section>
+                <div className="absolute inset-0 bg-gradient-to-r from-black/90 via-black/40 to-transparent" />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/20" />
 
-      {/* Genre Filter Bar */}
-      <section className="mb-8" aria-label="Genre filters">
-        <div className="flex gap-4 overflow-x-auto pb-4 no-scrollbar" role="group" aria-label="Genre categories">
-          {GENRE_CATEGORIES.map((genre) => (
-            <button
-              key={genre.key}
-              onClick={() => setActiveGenre(activeGenre === genre.key ? null : genre.key)}
-              className={cn(
-                'flex items-center gap-2 px-4 py-2 rounded-full whitespace-nowrap transition-all duration-200',
-                'border border-border bg-surface-elevated',
-                activeGenre === genre.key
-                  ? 'border-primary bg-primary/10 text-primary'
-                  : 'text-muted-foreground hover:text-foreground hover:border-primary/50'
-              )}
-              aria-pressed={activeGenre === genre.key}
-              role="switch"
-            >
-              {genre.icon}
-              <span className="font-medium">{genre.label}</span>
-            </button>
-          ))}
-        </div>
-      </section>
+                <div className="absolute bottom-0 left-0 right-0 p-6 md:p-10 lg:p-14 z-20">
+                  <div className="max-w-3xl">
+                    <div className="flex items-center gap-3 mb-4 flex-wrap">
+                      <span className="inline-flex items-center gap-1.5 bg-red-600/20 border border-red-500/40 text-red-400 text-[11px] font-bold px-3 py-1 rounded-full uppercase tracking-widest">
+                        <span className="w-1.5 h-1.5 rounded-full bg-red-400 animate-pulse" />
+                        Trending This Week
+                      </span>
+                      <span className="text-gray-400 text-[11px] font-semibold uppercase tracking-widest">
+                        {item.type === 'tv' ? 'TV Series' : 'Movie'}
+                      </span>
+                    </div>
 
-      {/* Filtered Results */}
-      {activeGenre && filteredItems.length > 0 && (
-        <section className="mb-12" aria-label={`${GENRE_CATEGORIES.find(g => g.key === activeGenre)?.label} results`}>
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-display text-xl font-bold text-foreground">
-              {GENRE_CATEGORIES.find(g => g.key === activeGenre)?.label}
-              <span className="text-muted-foreground font-normal ml-2">({filteredItems.length})</span>
-            </h2>
-            <button
-              onClick={() => setActiveGenre(null)}
-              className="px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-surface-hover transition-colors rounded-sm flex items-center gap-1"
-            >
-              <Filter className="w-4 h-4" />
-              Clear
-            </button>
+                    <h1 className="font-display text-4xl md:text-5xl lg:text-6xl font-extrabold tracking-tight text-white mb-3 drop-shadow-[0_2px_20px_rgba(0,0,0,0.8)]">
+                      {item.title}
+                    </h1>
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-5">
+                      {item.voteAverage > 0 && (
+                        <span className="flex items-center gap-1.5 text-yellow-400 font-bold text-sm">
+                          <Star className="text-yellow-400 text-xs" />
+                          {item.voteAverage.toFixed(1)}
+                          <span className="text-gray-500 font-normal text-xs">({formatNumber(item.voteCount)})</span>
+                        </span>
+                      )}
+                      {item.releaseDate && (
+                        <span className="flex items-center gap-1.5 text-gray-400 text-sm">
+                          <Clock className="text-gray-500 text-xs" />
+                          {item.releaseDate.slice(0, 4)}
+                        </span>
+                      )}
+                      {item.runtime && (
+                        <span className="flex items-center gap-1.5 text-gray-400 text-sm">
+                          {formatDuration(item.runtime)}
+                        </span>
+                      )}
+                    </div>
+
+                    {item.overview && (
+                      <p className="text-gray-300/85 text-base md:text-lg mb-6 max-w-2xl line-clamp-3 hidden sm:block">
+                        {item.overview.slice(0, 280)}{item.overview.length > 280 ? '…' : ''}
+                      </p>
+                    )}
+
+                    <div className="flex items-center gap-3">
+                      <button
+                        onClick={() => handleHeroPlay(item)}
+                        className="flex items-center gap-2.5 bg-red-600 hover:bg-red-500 text-white font-bold px-7 py-3 rounded-full transition-all duration-200 hover:scale-105 shadow-lg shadow-red-700/40 text-sm"
+                      >
+                        <Play className="text-xs" />
+                        Play Now
+                      </button>
+                      <Link
+                        to={item.type === 'tv' ? `/tv/${item.tmdbId}/1/1` : `/tv/movie/${item.tmdbId}`}
+                        className="flex items-center gap-2 bg-white/10 hover:bg-white/20 backdrop-blur border border-white/15 text-white font-semibold px-6 py-3 rounded-full transition-all duration-200 text-sm"
+                      >
+                        More Info
+                      </Link>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+
+            {/* Progress indicators */}
+            {heroItems.length > 1 && (
+              <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2">
+                {heroItems.map((_, index: number) => (
+                  <button
+                    key={index}
+                    onClick={() => setActiveHeroIndex(index)}
+                    aria-label={`Slide ${index + 1}`}
+                    className="relative overflow-hidden rounded-full transition-all duration-300"
+                    style={{ width: index === activeHeroIndex ? 28 : 8, height: 8 }}
+                  >
+                    <span className="absolute inset-0 rounded-full bg-gray-600/50" />
+                    {index === activeHeroIndex && (
+                      <span className="absolute inset-y-0 left-0 rounded-full bg-red-500" style={{ animation: 'fillBar 7s linear forwards' }} />
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <style>{`@keyframes fillBar { from { width:0% } to { width:100% } }`}</style>
           </div>
-          <div className="flex gap-4 overflow-x-auto pb-4 no-scrollbar" role="list">
-            {filteredItems.slice(0, 20).map((item) => (
-              <MediaCard key={item.id} item={item} size="medium" />
+        </section>
+      )}
+
+      {/* ── Continue Watching ── */}
+      {continueWatching.length > 0 && (
+        <section className="py-6" aria-labelledby="continue-watching">
+          <div className="flex items-center justify-between px-4 mb-4">
+            <h2 className="font-display text-xl font-bold text-foreground">Continue Watching</h2>
+          </div>
+          <div className="rail-scroll px-4" role="list" aria-label="Continue Watching">
+            {continueWatching.map((entry) => (
+              <div key={entry.mediaId} className="w-48 md:w-56 shrink-0 group">
+                <Link
+                  to={entry.mediaType === 'tv'
+                    ? `/tv/${entry.tmdbId}/${entry.season || 1}/${entry.episode || 1}`
+                    : `/tv/movie/${entry.tmdbId}`}
+                  className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                >
+                  <div className="relative aspect-[2/3] overflow-hidden rounded-sm">
+                    <img
+                      // @ts-ignore
+                      src={getPosterUrl(entry.posterPath, 'w342') || getPlaceholderSvg(entry.title, 200, 300)}
+                      alt=""
+                      className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                      loading="lazy"
+                      // @ts-ignore
+                      onError={(e) => { e.currentTarget.src = getPlaceholderSvg(entry.title, 200, 300) }}
+                    />
+                    {/* Progress overlay */}
+                    <div className="absolute bottom-0 left-0 right-0 h-2 bg-black/50">
+                      <div
+                        className="h-full bg-red-500 transition-all duration-300"
+                        style={{ width: `${Math.min(100, (entry.progress / (entry.duration || 1)) * 100)}%` }}
+                      />
+                    </div>
+                    {/* Play overlay */}
+                    <div className="absolute inset-0 bg-black/60 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                      <Play className="w-10 h-10 text-white" />
+                    </div>
+                  </div>
+                  <div className="mt-2 space-y-1">
+                    <h3 className="font-medium text-foreground truncate">{entry.title}</h3>
+                    {entry.episode && entry.season && (
+                      <p className="text-xs text-muted-foreground">S{entry.season}E{entry.episode}</p>
+                    )}
+                    <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                      <span>{Math.round((entry.progress / (entry.duration || 1)) * 100)}% watched</span>
+                    </div>
+                  </div>
+                </Link>
+              </div>
             ))}
           </div>
         </section>
       )}
 
-      {/* Main Rails */}
-      {loading ? (
-        <div className="flex gap-4 overflow-x-auto pb-4 no-scrollbar" aria-label="Loading">
-          {[...Array(6)].map((_, i) => (
-            <div key={i} className="w-32 h-46 bg-surface-elevated rounded-sm animate-pulse flex-shrink-0" />
-          ))}
-        </div>
-      ) : (
-        <>
-          {renderRail('Trending Now', trending)}
-          {renderRail('Top Rated', topRated)}
-          {renderRail('Popular Anime', anime)}
-          {renderRail("Critics' Vault — Top Rated Films", movies)}
-        </>
+      {/* ── My Watchlist ── */}
+      {watchlist.length > 0 && (
+        <section className="py-6" aria-labelledby="watchlist">
+          <div className="flex items-center justify-between px-4 mb-4">
+            <h2 className="font-display text-xl font-bold text-foreground flex items-center gap-2">
+              <Heart className="w-5 h-5 text-red-500" />
+              My Watchlist
+            </h2>
+          </div>
+          <div className="rail-scroll px-4" role="list" aria-label="Watchlist">
+            {watchlist.slice(0, 20).map((entry) => (
+              <Link
+                key={entry.mediaId}
+                to={entry.mediaType === 'tv' ? `/tv/${entry.tmdbId}/1/1` : `/tv/movie/${entry.tmdbId}`}
+                className="w-32 shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              >
+                <MediaCard
+                  item={{
+                    ...entry,
+                    id: entry.mediaId,
+                    type: entry.mediaType,
+                    title: entry.title,
+                    posterPath: entry.posterPath,
+                    voteAverage: 0,
+                    voteCount: 0,
+                    genreIds: [],
+                  }}
+                  size="medium"
+                  showControls={false}
+                />
+              </Link>
+            ))}
+          </div>
+        </section>
       )}
+
+      {/* ── Trending Movies ── */}
+      {trendingMovies.length > 0 && (
+        <ContentRow
+          title="Trending Movies"
+          items={trendingMovies}
+          genreId={-1}
+          sortBy="popularity.desc"
+        />
+      )}
+
+      {/* ── Trending TV ── */}
+      {trendingTV.length > 0 && (
+        <ContentRow
+          title="Trending TV Shows"
+          items={trendingTV}
+          genreId={-1}
+          sortBy="popularity.desc"
+        />
+      )}
+
+      {/* ── Genre Rows ── */}
+      {genreRows.map(({ genre, items }) => (
+        <ContentRow
+          key={genre.id}
+          title={genre.name}
+          items={items}
+          genreId={genre.id}
+        />
+      ))}
     </div>
   )
 }

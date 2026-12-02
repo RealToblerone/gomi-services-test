@@ -1,14 +1,14 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { Play, Heart, Clock, Music, Compass, ChevronRight } from 'lucide-react'
-import type { MusicTrack, MusicPlaylist } from '@/types'
+import type { MusicTrack } from '@/types'
 import { MusicTrackRow } from './MusicTrackRow'
-import { searchAllMusic, FALLBACK_TRACKS } from '@/services/musicApi'
+import { searchAllMusic, FALLBACK_TRACKS } from '@/services/music.js'
 import { useMusicStore } from '@/store'
 import { formatDuration } from '@/lib/utils'
 
 export function MusicHome() {
-  const { playlists, likedSongs, setCurrentTrack } = useMusicStore()
+  const { playlists, likedSongs } = useMusicStore()
   const [recentlyPlayed, setRecentlyPlayed] = useState<MusicTrack[]>([])
   const [recommendations, setRecommendations] = useState<MusicTrack[]>([])
   const [madeForYou, setMadeForYou] = useState<MusicTrack[]>([])
@@ -36,19 +36,21 @@ export function MusicHome() {
       } else {
         setRecentlyPlayed(FALLBACK_TRACKS.slice(0, 6))
       }
+      setLoading(false)
     }
     loadData()
-    setLoading(false)
   }, [likedSongs])
 
   const handlePlayTrack = (track: MusicTrack, queue?: MusicTrack[], startIndex = 0) => {
+    const { setCurrentTrack } = useMusicStore.getState()
     const tracks = queue || [track]
     setCurrentTrack(track, tracks, startIndex)
   }
 
-  const handlePlayPlaylist = (playlist: MusicPlaylist) => {
-    if (playlist.tracks.length > 0) {
-      setCurrentTrack(playlist.tracks[0], playlist.tracks, 0)
+  const handlePlayPlaylist = (playlist: any) => {
+    if (playlist.songs?.length > 0) {
+      const { setCurrentTrack } = useMusicStore.getState()
+      setCurrentTrack(playlist.songs[0], playlist.songs, 0)
     }
   }
 
@@ -73,7 +75,7 @@ export function MusicHome() {
     )
   }
 
-  const renderPlaylistGrid = (playlists: MusicPlaylist[], title: string) => {
+  const renderPlaylistGrid = (playlists: any[], title: string) => {
     if (playlists.length === 0) return null
     return (
       <section className="mb-12" aria-labelledby={title.toLowerCase().replace(/\s+/g, '-')}>

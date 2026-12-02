@@ -21,12 +21,13 @@ export function PlayerBar() {
   const progressRef = useRef<HTMLInputElement>(null)
   const volumeRef = useRef<HTMLInputElement>(null)
 
-  // Update progress bar during playback
+  // Update progress bar during playback - sync with music.js service
   useEffect(() => {
     if (!isPlaying || isLoading) return
     const interval = setInterval(() => {
       const { player: currentPlayer } = useMusicStore.getState()
       if (!currentPlayer.isPlaying || currentPlayer.isLoading) return
+      // Sync progress from service state
       useMusicStore.setState((state) => ({
         player: {
           ...state.player,

@@ -1,26 +1,27 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
-import Hls from 'hls.js'
 import {
   Play, Pause, Volume2, VolumeX, Maximize2, Minimize2,
-  SkipBack, SkipForward, X, Settings
+  SkipBack, SkipForward, X, Settings, Monitor, MousePointer2
 } from 'lucide-react'
 import type { TVMediaItem, TVEpisode } from '@/types'
 import { Button } from '@/components/ui/Button'
 import { formatDuration } from '@/lib/utils'
 import { cn } from '@/lib/utils'
-import { getTestStream } from '@/services/tvApi'
+import { EMBED_SOURCES, getEmbedUrl } from '@/services/tmdb.js'
+import { useTVStore } from '@/store'
 
 interface ScreeningRoomProps {
   media: TVMediaItem
   episode?: TVEpisode | null
   season?: number
-  skipTimes: { start: number; end: number }[]
+  skipTimes?: { start: number; end: number }[]
   onClose: () => void
 }
 
+const VIDLINK_ORIGIN = 'https://vidlink.pro'
+
 export function ScreeningRoom({ media, episode, season, skipTimes, onClose }: ScreeningRoomProps) {
-  const videoRef = useRef<HTMLVideoElement>(null)
-  const hlsRef = useRef<Hls | null>(null)
+  const iframeRef = useRef<HTMLIFrameElement>(null)
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
@@ -29,183 +30,133 @@ export function ScreeningRoom({ media, episode, season, skipTimes, onClose }: Sc
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [showControls, setShowControls] = useState(true)
   const [playbackRate, setPlaybackRate] = useState(1)
-  const [quality, setQuality] = useState<'auto' | '1080' | '720' | '480'>('auto')
+  const [activeSource, setActiveSource] = useState(0)
   const [showSettings, setShowSettings] = useState(false)
+  const [showSourceSelector, setShowSourceSelector] = useState(false)
+  const [playerReady, setPlayerReady] = useState(false)
   const controlsTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const { addToHistory } = useTVStore()
 
-  // Select test stream based on media ID for variety
-  const stream = getTestStream(media.id.split('-').pop() || 'big-buck-bunny')
+  // Build embed URL
+  const embedUrl = getEmbedUrl(
+    EMBED_SOURCES[activeSource].name,
+    media.tmdbId,
+    season || 1,
+    episode?.episodeNumber || 1
+  )
 
-  // Initialize HLS
+  // PostMessage handler for VidLink sync
   useEffect(() => {
-    const video = videoRef.current
-    if (!video) return
+    const handleMessage = (event: MessageEvent) => {
+      if (event.origin !== VIDLINK_ORIGIN) return
+      const data = event.data
 
-    if (Hls.isSupported()) {
-      const hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: true,
-      })
-      hls.loadSource(stream.hls)
-      hls.attachMedia(video)
-      hlsRef.current = hls
+      // VidLink sends: { type: 'MEDIA_DATA', payload: { tmdbId, season, episode, duration, title, posterPath, backdropPath, mediaType } }
+      //              { type: 'PLAYER_EVENT', event: 'play'|'pause'|'seeked'|'ended'|'timeupdate', currentTime, duration }
 
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        video.play().catch(() => {})
-      })
+      if (data.type === 'MEDIA_DATA' && data.payload) {
+        const { tmdbId, season: s, episode: e, duration: d, title, posterPath, backdropPath, mediaType } = data.payload
+        if (d) setDuration(d)
+        // Store duration for progress calculation
+        const mediaId = `${mediaType || 'tv'}-${tmdbId}${s ? `-s${s}e${e}` : ''}`
+        addToHistory({
+          mediaId,
+          tmdbId,
+          mediaType: mediaType || 'tv',
+          title: title || media.title,
+          posterPath: posterPath || media.posterPath || '',
+          backdropPath: backdropPath || media.backdropPath || '',
+          progress: 0,
+          duration: d || 0,
+          episode: e,
+          season: s,
+        })
+      } else if (data.type === 'PLAYER_EVENT') {
+        const { event: playerEvent, currentTime: ct, duration: d, tmdbId, season: s, episode: e, mediaType } = data
+        if (!tmdbId) return
 
-      hls.on(Hls.Events.LEVEL_LOADED, () => {
-        const levels = hls.levels
-        console.log('Available qualities:', levels.map(l => l.height))
-      })
-    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-      video.src = stream.hls
-      video.addEventListener('loadedmetadata', () => {
-        video.play().catch(() => {})
-      })
-    } else {
-      // Fallback to MP4
-      video.src = stream.mp4 || stream.hls
-    }
+        const mediaId = `${mediaType || 'tv'}-${tmdbId}${s ? `-s${s}e${e}` : ''}`
 
-    return () => {
-      if (hlsRef.current) {
-        hlsRef.current.destroy()
-        hlsRef.current = null
-      }
-      video.pause()
-      video.src = ''
-    }
-  }, [])
-
-  // Video event handlers
-  const handleTimeUpdate = useCallback(() => {
-    const video = videoRef.current
-    if (video) setCurrentTime(video.currentTime)
-  }, [])
-
-  const handleLoadedMetadata = useCallback((e: React.SyntheticEvent<HTMLVideoElement>) => {
-    const video = e.currentTarget
-    if (video) setDuration(video.duration)
-  }, [])
-
-  const handlePlay = useCallback(() => setIsPlaying(true), [])
-  const handlePause = useCallback(() => setIsPlaying(false), [])
-  const handleEnded = useCallback(() => {
-    setIsPlaying(false)
-    setCurrentTime(0)
-  }, [])
-
-  // Keyboard shortcuts
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const video = videoRef.current
-      if (!video) return
-
-      // Don't handle keys if typing in input, textarea, or contenteditable
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement ||
-        (e.target instanceof HTMLElement && e.target.isContentEditable)
-      ) return
-
-      switch (e.key.toLowerCase()) {
-        case ' ':
-        case 'k':
-          e.preventDefault()
-          isPlaying ? video.pause() : video.play()
-          break
-        case 'arrowleft':
-        case 'j':
-          e.preventDefault()
-          video.currentTime = Math.max(0, video.currentTime - 10)
-          break
-        case 'arrowright':
-        case 'l':
-          e.preventDefault()
-          video.currentTime = Math.min(duration, video.currentTime + 10)
-          break
-        case 'm':
-          e.preventDefault()
-          video.muted = !video.muted
-          setIsMuted(video.muted)
-          break
-        case 'f':
-          e.preventDefault()
-          toggleFullscreen()
-          break
-        case 'arrowup':
-          e.preventDefault()
-          video.volume = Math.min(1, video.volume + 0.1)
-          setVolume(video.volume)
-          setIsMuted(false)
-          break
-        case 'arrowdown':
-          e.preventDefault()
-          video.volume = Math.max(0, video.volume - 0.1)
-          setVolume(video.volume)
-          if (video.volume === 0) setIsMuted(true)
-          break
-        case '>':
-        case '.':
-          e.preventDefault()
-          setPlaybackRate(Math.min(2, playbackRate + 0.25))
-          video.playbackRate = playbackRate + 0.25
-          break
-        case '<':
-        case ',':
-          e.preventDefault()
-          setPlaybackRate(Math.max(0.5, playbackRate - 0.25))
-          video.playbackRate = playbackRate - 0.25
-          break
-        case '0':
-          e.preventDefault()
-          video.currentTime = 0
-          break
-        case '1':
-        case '2':
-        case '3':
-        case '4':
-        case '5':
-        case '6':
-        case '7':
-        case '8':
-        case '9':
-          e.preventDefault()
-          video.currentTime = duration * (parseInt(e.key, 10) / 10)
-          break
+        if (playerEvent === 'play') {
+          setIsPlaying(true)
+        } else if (playerEvent === 'pause') {
+          setIsPlaying(false)
+        } else if (playerEvent === 'timeupdate' && typeof ct === 'number') {
+          setCurrentTime(ct)
+          if (d) setDuration(d)
+        } else if (playerEvent === 'seeked' && typeof ct === 'number') {
+          setCurrentTime(ct)
+        } else if (playerEvent === 'ended') {
+          setIsPlaying(false)
+          setCurrentTime(0)
+          // Mark as completed
+          addToHistory({
+            mediaId,
+            tmdbId,
+            mediaType: mediaType || 'tv',
+            title: media.title,
+            posterPath: media.posterPath || '',
+            backdropPath: media.backdropPath || '',
+            progress: d || 0,
+            duration: d || 0,
+            episode: e,
+            season: s,
+          })
+        } else if (playerEvent === 'ready') {
+          setPlayerReady(true)
+        }
       }
     }
 
-    document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [isPlaying, duration, playbackRate])
+    window.addEventListener('message', handleMessage)
+    return () => window.removeEventListener('message', handleMessage)
+  }, [media, addToHistory])
 
-  // Auto-hide controls
-  useEffect(() => {
-    if (isPlaying) {
-      setShowControls(true)
-      if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current)
-      controlsTimeoutRef.current = setTimeout(() => setShowControls(false), 3000)
+  // Send commands to iframe
+  const sendCommand = useCallback((command: string, value?: any) => {
+    if (iframeRef.current?.contentWindow) {
+      iframeRef.current.contentWindow.postMessage({ command, value }, VIDLINK_ORIGIN)
     }
-    return () => { if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current) }
-  }, [isPlaying])
+  }, [])
 
+  // Video event handlers via postMessage
   const togglePlay = () => {
-    const video = videoRef.current
-    if (!video) return
-    isPlaying ? video.pause() : video.play()
+    sendCommand(isPlaying ? 'pause' : 'play')
+    setIsPlaying(!isPlaying)
   }
 
   const toggleMute = () => {
-    const video = videoRef.current
-    if (!video) return
-    video.muted = !video.muted
-    setIsMuted(video.muted)
+    sendCommand('mute', !isMuted)
+    setIsMuted(!isMuted)
+  }
+
+  const seekTo = (time: number) => {
+    sendCommand('seek', time)
+    setCurrentTime(time)
+  }
+
+  const setVol = (vol: number) => {
+    sendCommand('volume', vol)
+    setVolume(vol)
+    setIsMuted(vol === 0)
+  }
+
+  const setRate = (rate: number) => {
+    sendCommand('playbackRate', rate)
+    setPlaybackRate(rate)
+    setShowSettings(false)
+  }
+
+  const nextEpisode = () => {
+    sendCommand('next')
+  }
+
+  const prevEpisode = () => {
+    sendCommand('previous')
   }
 
   const toggleFullscreen = () => {
-    const container = videoRef.current?.parentElement
+    const container = iframeRef.current?.parentElement
     if (!container) return
 
     if (!isFullscreen) {
@@ -217,59 +168,126 @@ export function ScreeningRoom({ media, episode, season, skipTimes, onClose }: Sc
     }
   }
 
-  const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const video = videoRef.current
-    if (!video) return
-    const time = parseFloat(e.target.value)
-    video.currentTime = time
-    setCurrentTime(time)
-  }
-
-  const handleVolumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const video = videoRef.current
-    if (!video) return
-    const vol = parseFloat(e.target.value)
-    video.volume = vol
-    setVolume(vol)
-    setIsMuted(vol === 0)
-  }
-
-  const handleRateChange = (rate: number) => {
-    const video = videoRef.current
-    if (!video) return
-    video.playbackRate = rate
-    setPlaybackRate(rate)
-    setShowSettings(false)
-  }
-
   const skipIntro = () => {
-    const video = videoRef.current
-    if (!video || skipTimes.length === 0) return
-    const nextSkip = skipTimes.find(s => s.start > video.currentTime)
-    if (nextSkip) video.currentTime = nextSkip.end
+    if (!skipTimes || skipTimes.length === 0) return
+    const nextSkip = skipTimes.find(s => s.start > currentTime)
+    if (nextSkip) seekTo(nextSkip.end)
   }
 
   const skipOutro = () => {
-    const video = videoRef.current
-    if (!video || skipTimes.length === 0) return
-    const currentSkip = skipTimes.find(s => video.currentTime >= s.start && video.currentTime <= s.end)
-    if (currentSkip) video.currentTime = currentSkip.end
+    if (!skipTimes || skipTimes.length === 0) return
+    const currentSkip = skipTimes.find(s => currentTime >= s.start && currentTime <= s.end)
+    if (currentSkip) seekTo(currentSkip.end)
   }
+
+  const changeSource = (index: number) => {
+    setActiveSource(index)
+    setShowSourceSelector(false)
+  }
+
+  // Auto-hide controls
+  useEffect(() => {
+    if (isPlaying) {
+      setShowControls(true)
+      if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current)
+      controlsTimeoutRef.current = setTimeout(() => setShowControls(false), 3000)
+    }
+    return () => { if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current) }
+  }, [isPlaying])
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        (e.target instanceof HTMLElement && e.target.isContentEditable)
+      ) return
+
+      switch (e.key.toLowerCase()) {
+        case ' ':
+        case 'k':
+          e.preventDefault()
+          togglePlay()
+          break
+        case 'arrowleft':
+        case 'j':
+          e.preventDefault()
+          seekTo(Math.max(0, currentTime - 10))
+          break
+        case 'arrowright':
+        case 'l':
+          e.preventDefault()
+          seekTo(Math.min(duration, currentTime + 10))
+          break
+        case 'm':
+          e.preventDefault()
+          toggleMute()
+          break
+        case 'f':
+          e.preventDefault()
+          toggleFullscreen()
+          break
+        case 'arrowup':
+          e.preventDefault()
+          setVol(Math.min(1, volume + 0.1))
+          break
+        case 'arrowdown':
+          e.preventDefault()
+          setVol(Math.max(0, volume - 0.1))
+          break
+        case '>':
+        case '.':
+          e.preventDefault()
+          setRate(Math.min(2, playbackRate + 0.25))
+          break
+        case '<':
+        case ',':
+          e.preventDefault()
+          setRate(Math.max(0.5, playbackRate - 0.25))
+          break
+        case '0':
+          e.preventDefault()
+          seekTo(0)
+          break
+        case '1':
+        case '2':
+        case '3':
+        case '4':
+        case '5':
+        case '6':
+        case '7':
+        case '8':
+        case '9':
+          e.preventDefault()
+          seekTo(duration * (parseInt(e.key, 10) / 10))
+          break
+        case 'n':
+          e.preventDefault()
+          nextEpisode()
+          break
+        case 'p':
+          e.preventDefault()
+          prevEpisode()
+          break
+      }
+    }
+
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [isPlaying, duration, playbackRate, currentTime, volume, togglePlay, toggleMute, seekTo, toggleFullscreen, setVol, setRate, nextEpisode, prevEpisode])
 
   // Cleanup on unmount
   useEffect(() => {
     return () => {
       if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current)
-      if (hlsRef.current) {
-        hlsRef.current.destroy()
-      }
       if (isFullscreen) {
         document.exitFullscreen().catch(() => {})
       }
     }
   }, [isFullscreen])
 
-  const title = episode ? `${media.title} — S${season?.toString().padStart(2, '0')}E${episode.episodeNumber.toString().padStart(2, '0')}: ${episode.name}` : media.title
+  const title = episode ? `${media.title} — S${(season || 1).toString().padStart(2, '0')}E${episode.episodeNumber.toString().padStart(2, '0')}: ${episode.name}` : media.title
 
   return (
     <div className="fixed inset-0 z-50 bg-black flex flex-col" role="dialog" aria-modal="true" aria-label="Screening Room">
@@ -281,17 +299,21 @@ export function ScreeningRoom({ media, episode, season, skipTimes, onClose }: Sc
           </button>
           <div>
             <h1 className="font-display text-xl font-bold">{title}</h1>
-            <p className="text-sm text-muted-foreground">{media.type === 'anime' ? 'ANIME' : media.type.toUpperCase()}</p>
+            <p className="text-sm text-muted-foreground">{media.type === 'tv' ? 'TV Series' : 'Movie'}</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="ghost" size="sm" onClick={skipIntro} disabled={skipTimes.length === 0} className="gap-1">
+          <Button variant="ghost" size="sm" onClick={skipIntro} disabled={!skipTimes || skipTimes.length === 0} className="gap-1">
             <SkipForward className="w-4 h-4" />
             Skip Intro
           </Button>
-          <Button variant="ghost" size="sm" onClick={skipOutro} disabled={skipTimes.length === 0} className="gap-1">
+          <Button variant="ghost" size="sm" onClick={skipOutro} disabled={!skipTimes || skipTimes.length === 0} className="gap-1">
             <SkipBack className="w-4 h-4" />
             Skip Outro
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => setShowSourceSelector(true)} className="gap-1">
+            <Monitor className="w-4 h-4" />
+            Source: {EMBED_SOURCES[activeSource].name}
           </Button>
           <Button variant="ghost" size="sm" onClick={toggleFullscreen} className="gap-1">
             {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
@@ -301,29 +323,29 @@ export function ScreeningRoom({ media, episode, season, skipTimes, onClose }: Sc
 
       {/* Video Area */}
       <div className="flex-1 relative flex items-center justify-center overflow-hidden" onMouseMove={() => setShowControls(true)}>
-        <video
-          ref={videoRef}
-          className="w-full h-full object-contain"
-          onTimeUpdate={handleTimeUpdate}
-          onLoadedMetadata={handleLoadedMetadata}
-          onPlay={handlePlay}
-          onPause={handlePause}
-          onEnded={handleEnded}
-          onClick={togglePlay}
-          playsInline
-          disablePictureInPicture
-          controls={false}
+        <iframe
+          ref={iframeRef}
+          src={embedUrl}
+          className="w-full h-full"
+          frameBorder="0"
+          allow="fullscreen; autoplay; encrypted-media; picture-in-picture"
+          allowFullScreen
+          title="Video Player"
+          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-presentation"
         />
 
         {/* Loading Overlay */}
-        {isPlaying && duration === 0 && (
+        {!playerReady && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/50">
             <div className="animate-spin rounded-full border-4 border-border-hairline border-t-primary w-12 h-12" />
+            <div className="absolute bottom-10 text-center text-white">
+              <p className="text-sm">Loading {EMBED_SOURCES[activeSource].name}...</p>
+            </div>
           </div>
         )}
 
         {/* Skip Markers on Progress Bar */}
-        {skipTimes.length > 0 && duration > 0 && (
+        {skipTimes && skipTimes.length > 0 && duration > 0 && (
           <div className="absolute bottom-16 left-4 right-4 h-1 pointer-events-none">
             {skipTimes.map((skip, i) => (
               <div
@@ -346,7 +368,7 @@ export function ScreeningRoom({ media, episode, season, skipTimes, onClose }: Sc
             min="0"
             max={duration || 100}
             value={currentTime}
-            onChange={handleSeek}
+            onChange={(e) => seekTo(parseFloat(e.target.value))}
             className="w-full h-1.5 appearance-none bg-border-hairline rounded-full cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-primary [&::-moz-range-thumb]:border-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-black"
             aria-label="Playback progress"
           />
@@ -360,13 +382,19 @@ export function ScreeningRoom({ media, episode, season, skipTimes, onClose }: Sc
         <div className="flex items-center justify-between gap-4">
           {/* Left Controls */}
           <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={() => { const v = videoRef.current; if (v) v.currentTime = Math.max(0, v.currentTime - 10) }} aria-label="Rewind 10s">
+            <Button variant="ghost" size="sm" onClick={prevEpisode} aria-label="Previous episode">
+              <SkipBack className="w-5 h-5" />
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => seekTo(Math.max(0, currentTime - 10))} aria-label="Rewind 10s">
               <SkipBack className="w-5 h-5" />
             </Button>
             <Button variant="ghost" size="sm" onClick={togglePlay} aria-label={isPlaying ? 'Pause' : 'Play'} className="p-3">
               {isPlaying ? <Pause className="w-6 h-6" /> : <Play className="w-6 h-6" />}
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => { const v = videoRef.current; if (v) v.currentTime = Math.min(duration, v.currentTime + 10) }} aria-label="Forward 10s">
+            <Button variant="ghost" size="sm" onClick={() => seekTo(Math.min(duration, currentTime + 10))} aria-label="Forward 10s">
+              <SkipForward className="w-5 h-5" />
+            </Button>
+            <Button variant="ghost" size="sm" onClick={nextEpisode} aria-label="Next episode">
               <SkipForward className="w-5 h-5" />
             </Button>
           </div>
@@ -374,7 +402,7 @@ export function ScreeningRoom({ media, episode, season, skipTimes, onClose }: Sc
           {/* Center - Time & Title */}
           <div className="flex-1 text-center text-sm text-muted-foreground font-mono">
             {episode ? (
-              <span>S{season?.toString().padStart(2, '0')}E{episode.episodeNumber.toString().padStart(2, '0')} • {media.title}</span>
+              <span>S{(season || 1).toString().padStart(2, '0')}E{episode.episodeNumber.toString().padStart(2, '0')} • {media.title}</span>
             ) : (
               <span>{media.title}</span>
             )}
@@ -393,7 +421,7 @@ export function ScreeningRoom({ media, episode, season, skipTimes, onClose }: Sc
                 max="1"
                 step="0.1"
                 value={isMuted ? 0 : volume}
-                onChange={handleVolumeChange}
+                onChange={(e) => setVol(parseFloat(e.target.value))}
                 className="w-24 h-1.5 appearance-none bg-border-hairline rounded-full cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-primary [&::-moz-range-thumb]:border-0"
                 aria-label="Volume"
               />
@@ -405,15 +433,18 @@ export function ScreeningRoom({ media, episode, season, skipTimes, onClose }: Sc
                 <Settings className="w-5 h-5" />
               </Button>
               {showSettings && (
-                <div className="absolute bottom-full right-0 mb-2 p-3 bg-surface-elevated border border-border rounded-sm shadow-sleeve min-w-[180px] animate-scale-in">
-                  <div className="space-y-2">
+                <div className="absolute bottom-full right-0 mb-2 p-3 bg-surface-elevated border border-border rounded-sm shadow-sleeve min-w-[200px] animate-scale-in">
+                  <div className="space-y-3">
                     <div>
-                      <label className="block text-xs text-muted-foreground mb-1">Playback Speed</label>
+                      <label className="block text-xs text-muted-foreground mb-1 flex items-center gap-1">
+                        <MousePointer2 className="w-3 h-3" />
+                        Playback Speed
+                      </label>
                       <div className="flex gap-1">
                         {[0.5, 0.75, 1, 1.25, 1.5, 2].map(r => (
                           <button
                             key={r}
-                            onClick={() => handleRateChange(r)}
+                            onClick={() => setRate(r)}
                             className={cn(
                               'flex-1 py-1.5 text-xs rounded transition-colors',
                               playbackRate === r ? 'bg-primary text-on-primary' : 'bg-surface text-foreground hover:bg-surface-hover'
@@ -425,18 +456,21 @@ export function ScreeningRoom({ media, episode, season, skipTimes, onClose }: Sc
                       </div>
                     </div>
                     <div>
-                      <label className="block text-xs text-muted-foreground mb-1">Quality</label>
+                      <label className="block text-xs text-muted-foreground mb-1 flex items-center gap-1">
+                        <Monitor className="w-3 h-3" />
+                        Server
+                      </label>
                       <div className="flex flex-col gap-1">
-                        {['auto', '1080', '720', '480'].map(q => (
+                        {EMBED_SOURCES.map((source, i) => (
                           <button
-                            key={q}
-                            onClick={() => { setQuality(q as any); setShowSettings(false) }}
+                            key={source.name}
+                            onClick={() => changeSource(i)}
                             className={cn(
                               'px-3 py-1.5 text-xs rounded transition-colors text-left',
-                              quality === q ? 'bg-primary text-on-primary' : 'text-foreground hover:bg-surface-hover'
+                              activeSource === i ? 'bg-primary text-on-primary' : 'text-foreground hover:bg-surface-hover'
                             )}
                           >
-                            {q === 'auto' ? 'Auto' : `${q}p`}
+                            {source.name}
                           </button>
                         ))}
                       </div>
@@ -467,9 +501,36 @@ export function ScreeningRoom({ media, episode, season, skipTimes, onClose }: Sc
             <kbd className="px-2 py-1 bg-surface-elevated rounded">{'>'} / {'.'}</kbd><span>Speed Up</span>
             <kbd className="px-2 py-1 bg-surface-elevated rounded">{'<'} / {','}</kbd><span>Slow Down</span>
             <kbd className="px-2 py-1 bg-surface-elevated rounded">0-9</kbd><span>Seek %</span>
+            <kbd className="px-2 py-1 bg-surface-elevated rounded">N</kbd><span>Next Episode</span>
+            <kbd className="px-2 py-1 bg-surface-elevated rounded">P</kbd><span>Previous Episode</span>
           </div>
         </details>
       </footer>
+
+      {/* Source Selector Modal */}
+      {showSourceSelector && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80" onClick={() => setShowSourceSelector(false)}>
+          <div className="bg-surface border border-border rounded-sm p-6 w-full max-w-md animate-scale-in" onClick={e => e.stopPropagation()}>
+            <h2 className="font-display text-xl font-bold mb-4">Select Server</h2>
+            <div className="space-y-2 max-h-60 overflow-y-auto">
+              {EMBED_SOURCES.map((source, i) => (
+                <button
+                  key={source.name}
+                  onClick={() => changeSource(i)}
+                  className={cn(
+                    'w-full px-4 py-3 rounded-sm text-left transition-colors',
+                    activeSource === i ? 'bg-primary text-on-primary' : 'bg-surface-elevated text-foreground hover:bg-surface-hover'
+                  )}
+                >
+                  <div className="font-medium">{source.name}</div>
+                  <div className="text-xs text-muted-foreground">{source.type}</div>
+                </button>
+              ))}
+            </div>
+            <button onClick={() => setShowSourceSelector(false)} className="mt-4 btn-secondary w-full">Cancel</button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

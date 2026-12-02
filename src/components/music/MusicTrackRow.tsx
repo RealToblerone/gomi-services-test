@@ -25,7 +25,7 @@ export function MusicTrackRow({
   onAddToQueue,
   className,
 }: MusicTrackRowProps) {
-  const { player, isLiked, toggleLike, addToQueue } = useMusicStore()
+  const { player, isLiked, toggleLike, addToQueue, setCurrentTrack } = useMusicStore()
   const isCurrent = player.currentTrack?.id === track.id
   const isPlaying = isCurrent && player.isPlaying
   const liked = isLiked(track.id)
@@ -33,12 +33,18 @@ export function MusicTrackRow({
   const handlePlayClick = (e: React.MouseEvent) => {
     e.stopPropagation()
     e.preventDefault()
-    const { setCurrentTrack } = useMusicStore.getState()
     if (onPlay) {
       onPlay(track)
     } else if (!isCurrent) {
       // Default: set as current track
       setCurrentTrack(track)
+    } else {
+      // Toggle play/pause if current track
+      if (isPlaying) {
+        useMusicStore.getState().pause()
+      } else {
+        useMusicStore.getState().play()
+      }
     }
   }
 

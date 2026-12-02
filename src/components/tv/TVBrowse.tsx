@@ -1,42 +1,53 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Search, Filter, X, Loader2, ChevronRight } from 'lucide-react'
-import type { TVMediaItem } from '@/types'
 import { MediaCard } from './MediaCard'
-import { searchAniList, FALLBACK_CATALOG } from '@/services/tvApi'
 import { Button } from '@/components/ui/Button'
+import {
+  fetchSearch,
+  fetchDiscover,
+  GENRES,
+  SPECIAL_CATEGORIES,
+  SPECIAL_PARAMS,
+  normalizeMediaItem,
+} from '@/services/tmdb.js'
 
 const SORT_OPTIONS = [
-  { value: 'POPULARITY_DESC', label: 'Popularity' },
-  { value: 'TRENDING_DESC', label: 'Trending' },
-  { value: 'SCORE_DESC', label: 'Top Rated' },
-  { value: 'START_DATE_DESC', label: 'Newest' },
-  { value: 'TITLE_ROMAJI', label: 'Title (A-Z)' },
+  { value: 'popularity.desc', label: 'Popularity' },
+  { value: 'vote_average.desc', label: 'Top Rated' },
+  { value: 'primary_release_date.desc', label: 'Newest (Movies)' },
+  { value: 'first_air_date.desc', label: 'Newest (TV)' },
+  { value: 'title.asc', label: 'Title (A-Z)' },
 ]
 
 const TYPE_OPTIONS = [
-  { value: '', label: 'All Types' },
-  { value: 'anime', label: 'Anime' },
+  { value: 'multi', label: 'All' },
   { value: 'movie', label: 'Movies' },
   { value: 'tv', label: 'TV Shows' },
 ]
 
 export function TVBrowse() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const [results, setResults] = useState<TVMediaItem[]>([])
+  const [results, setResults] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [hasMore, setHasMore] = useState(true)
   const [query, setQuery] = useState('')
-  const [type, setType] = useState('')
-  const [sort, setSort] = useState('POPULARITY_DESC')
+  const [type, setType] = useState('multi')
+  const [sort, setSort] = useState('popularity.desc')
+  const [genreId, setGenreId] = useState<number | null>(null)
+  const [specialId, setSpecialId] = useState<number | null>(null)
 
   // Initialize from URL on mount
   useEffect(() => {
     setQuery(searchParams.get('q') || '')
-    setType(searchParams.get('type') || '')
-    setSort(searchParams.get('sort') || 'POPULARITY_DESC')
+    setType(searchParams.get('type') || 'multi')
+    setSort(searchParams.get('sort') || 'popularity.desc')
+    const g = searchParams.get('genre')
+    const s = searchParams.get('special')
+    if (g) setGenreId(parseInt(g, 10))
+    if (s) setSpecialId(parseInt(s, 10))
   }, [searchParams])
 
   const search = useCallback(async (reset = true) => {
@@ -45,55 +56,67 @@ export function TVBrowse() {
 
     try {
       const searchQuery = query.trim()
-      const data = await searchAniList({
-        search: searchQuery || undefined,
-        page: pageNum,
-        perPage: 24,
-        type: type === 'anime' ? 'ANIME' : undefined,
-        sort: [sort],
-      })
+      let data: any
 
-      if (reset) {
-        setResults(data.results)
+      if (searchQuery) {
+        // Search mode
+        data = await fetchSearch(searchQuery, type, pageNum)
+        const normalized = (data.results || []).map(normalizeMediaItem)
+        if (reset) setResults(normalized)
+        else setResults(prev => [...prev, ...normalized])
+        setTotal(data.total_results || 0)
+        setHasMore(pageNum < (data.total_pages || 1))
+      } else if (specialId !== null) {
+        // Special category
+        const key = `${specialId}_${type === 'multi' ? 'tv' : type}` as keyof typeof SPECIAL_PARAMS
+        const params = SPECIAL_PARAMS[key] || {}
+        data = await fetchDiscover(type === 'multi' ? 'tv' : type, { ...params, sortBy: sort }, pageNum)
+        const normalized = (data.results || []).map(normalizeMediaItem)
+        if (reset) setResults(normalized)
+        else setResults(prev => [...prev, ...normalized])
+        setTotal(data.total_results || 0)
+        setHasMore(pageNum < (data.total_pages || 1))
+      } else if (genreId !== null) {
+        // Genre browse
+        data = await fetchDiscover(type === 'multi' ? 'tv' : type, { genreId, sortBy: sort }, pageNum)
+        const normalized = (data.results || []).map(normalizeMediaItem)
+        if (reset) setResults(normalized)
+        else setResults(prev => [...prev, ...normalized])
+        setTotal(data.total_results || 0)
+        setHasMore(pageNum < (data.total_pages || 1))
       } else {
-        setResults(prev => [...prev, ...data.results])
+        // Default trending
+        data = await fetchDiscover(type === 'multi' ? 'tv' : type, { sortBy: sort }, pageNum)
+        const normalized = (data.results || []).map(normalizeMediaItem)
+        if (reset) setResults(normalized)
+        else setResults(prev => [...prev, ...normalized])
+        setTotal(data.total_results || 0)
+        setHasMore(pageNum < (data.total_pages || 1))
       }
-      setTotal(data.total)
-      setHasMore(data.page < data.totalPages)
-      setPage(data.page)
+
+      setPage(pageNum)
 
       // Update URL
       const params = new URLSearchParams()
       if (searchQuery) params.set('q', searchQuery)
-      if (type) params.set('type', type)
-      if (sort !== 'POPULARITY_DESC') params.set('sort', sort)
+      if (type !== 'multi') params.set('type', type)
+      if (sort !== 'popularity.desc') params.set('sort', sort)
+      if (genreId !== null) params.set('genre', String(genreId))
+      if (specialId !== null) params.set('special', String(specialId))
       if (pageNum > 1) params.set('page', String(pageNum))
       setSearchParams(params, { replace: true })
     } catch {
-      // Fallback to local catalog
-      let filtered = FALLBACK_CATALOG
-      if (query) {
-        const q = query.toLowerCase()
-        filtered = filtered.filter(m =>
-          m.title.toLowerCase().includes(q) ||
-          m.originalTitle?.toLowerCase().includes(q) ||
-          m.genres?.some(g => g.name.toLowerCase().includes(q))
-        )
-      }
-      if (type) {
-        filtered = filtered.filter(m => m.type === type)
-      }
-      setResults(filtered)
-      setTotal(filtered.length)
+      setResults([])
+      setTotal(0)
       setHasMore(false)
     } finally {
       setLoading(false)
     }
-  }, [query, type, sort, page, setSearchParams])
+  }, [query, type, sort, genreId, specialId, page, setSearchParams])
 
   useEffect(() => {
     search(true)
-  }, [query, type, sort, search])
+  }, [query, type, sort, genreId, specialId, search])
 
   const handleLoadMore = () => {
     if (!loading && hasMore) {
@@ -104,6 +127,8 @@ export function TVBrowse() {
 
   const handleQueryChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setQuery(e.target.value)
+    setGenreId(null)
+    setSpecialId(null)
   }
 
   const handleTypeChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -119,6 +144,19 @@ export function TVBrowse() {
     search(true)
   }
 
+  const clearFilters = () => {
+    setQuery('')
+    setType('multi')
+    setSort('popularity.desc')
+    setGenreId(null)
+    setSpecialId(null)
+    search(true)
+  }
+
+  // Get available genres based on type
+  const availableGenres = type === 'movie' ? GENRES.movie : GENRES.tv
+  const availableSpecials = type === 'movie' ? SPECIAL_CATEGORIES.movie : SPECIAL_CATEGORIES.tv
+
   return (
     <div className="section-container">
       {/* Search & Filter Bar */}
@@ -129,7 +167,7 @@ export function TVBrowse() {
             type="search"
             value={query}
             onChange={handleQueryChange}
-            placeholder="Search anime, movies, shows..."
+            placeholder="Search movies, shows, anime..."
             className="w-full pl-12 pr-4 py-3 bg-surface-elevated border border-border text-foreground placeholder:text-muted-foreground rounded-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors text-lg"
             autoComplete="off"
             autoFocus
@@ -163,6 +201,40 @@ export function TVBrowse() {
               <option key={opt.value} value={opt.value}>{opt.label}</option>
             ))}
           </select>
+
+          {/* Genre Filter */}
+          <select
+            value={genreId || ''}
+            onChange={(e) => {
+              const val = e.target.value ? parseInt(e.target.value, 10) : null
+              setGenreId(val)
+              setSpecialId(null)
+            }}
+            className="input-base py-2 px-3 text-sm min-w-[160px] bg-surface-elevated border-border"
+            aria-label="Filter by genre"
+          >
+            <option value="">All Genres</option>
+            {availableGenres.map((g: { id: number; name: string }) => (
+              <option key={g.id} value={g.id}>{g.name}</option>
+            ))}
+          </select>
+
+          {/* Special Categories */}
+          <select
+            value={specialId || ''}
+            onChange={(e) => {
+              const val = e.target.value ? parseInt(e.target.value, 10) : null
+              setSpecialId(val)
+              setGenreId(null)
+            }}
+            className="input-base py-2 px-3 text-sm min-w-[140px] bg-surface-elevated border-border"
+            aria-label="Special categories"
+          >
+            <option value="">Special</option>
+            {availableSpecials.map((s: { id: number; name: string }) => (
+              <option key={s.id} value={s.id}>{s.name}</option>
+            ))}
+          </select>
         </div>
       </div>
 
@@ -178,7 +250,7 @@ export function TVBrowse() {
           <Search className="w-16 h-16 mx-auto text-muted-foreground/50 mb-4" />
           <h2 className="font-display text-xl font-bold mb-2">No results found</h2>
           <p className="text-muted-foreground mb-6">Try adjusting your search or filters.</p>
-          <button onClick={() => { handleQueryChange({ target: { value: '' } } as any); setType(''); setSort('POPULARITY_DESC'); search(true) }} className="btn-secondary">
+          <button onClick={clearFilters} className="btn-secondary">
             <X className="w-4 h-4 mr-2" />
             Clear filters
           </button>
