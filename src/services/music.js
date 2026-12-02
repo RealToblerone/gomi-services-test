@@ -1,6 +1,6 @@
-// Music Service - Pawtify-inspired, self-contained client-side only
-// Uses YouTube (Piped instances), iTunes Search, and local fallbacks
-// All state persisted in localStorage/IndexedDB
+// Music Service - Uses Pawtify Backend API (deployed on Render)
+// Backend: ytmusic-api for YouTube Music search/streaming
+// Frontend: React with IndexedDB/localStorage persistence
 
 import { openDB, idbGet, idbSet } from './idb.js';
 
@@ -24,15 +24,11 @@ const STORAGE_KEYS = {
   SAVED_PLAYLISTS: 'music_saved_playlists',
 };
 
-const PIPED_INSTANCES = [
-  'https://pipedapi.kavin.rocks',
-  'https://piped.mha.fi',
-  'https://piped.projectsegfau.lt',
-  'https://piped-api.zelec.io',
-];
+// Backend API URL - Set via VITE_MUSIC_API_URL or defaults to Render deployment
+const MUSIC_API_BASE = import.meta.env?.VITE_MUSIC_API_URL || 'https://gomi-music-backend.onrender.com';
 
-const ITUNES_BASE = 'https://itunes.apple.com/search';
-const YOUTUBE_BASE = 'https://www.youtube.com';
+// YouTube embed base for playback
+const YOUTUBE_EMBED_BASE = 'https://www.youtube.com/embed';
 
 // ============================================================
 // IndexedDB Wrapper
@@ -79,7 +75,6 @@ const defaultState = {
   miniPlayer: false,
   trendingSongs: [],
   feedCategories: [],
-  playlists: [],
 };
 
 let state = { ...defaultState };
@@ -157,166 +152,217 @@ function persistPlayer() {
 }
 
 // ============================================================
-// YouTube / Piped API
+// Pawtify Backend API
 // ============================================================
 
-let currentPipedInstance = 0;
+async function apiFetch(endpoint, params = {}) {
+  const url = new URL(`${MUSIC_API_BASE}${endpoint}`);
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
+  });
 
-async function pipedFetch(endpoint, params) {
-  for (let i = 0; i < PIPED_INSTANCES.length; i++) {
-    const instance = PIPED_INSTANCES[(currentPipedInstance + i) % PIPED_INSTANCES.length];
-    try {
-      const url = new URL(`${instance}${endpoint}`);
-      Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
-      const res = await fetch(url, {
-        headers: { 'Accept': 'application/json' },
-        signal: AbortSignal.timeout(10000)
-      });
-      if (res.ok) {
-        currentPipedInstance = (currentPipedInstance + i) % PIPED_INSTANCES.length;
-        return await res.json();
-      }
-    } catch {
-      continue;
-    }
+  const res = await fetch(url, {
+    headers: { 'Accept': 'application/json' },
+    signal: AbortSignal.timeout(15000)
+  });
+
+  if (!res.ok) {
+    throw new Error(`API ${res.status}: ${await res.text()}`);
   }
-  throw new Error('All Piped instances failed');
+  return res.json();
 }
 
-function mapPipedVideo(v) {
-  const thumbnails = (v.thumbnails || []).sort((a, b) => (b.width || 0) - (a.width || 0));
-  const videoId = v.url?.split('v=')[1]?.split('&')[0] || v.id;
+function mapServerSong(x) {
+  if (!x || !x.id) return null;
+
+  let artistName = 'Unknown Artist';
+  if (typeof x.uploaderName === 'string') {
+    artistName = x.uploaderName;
+  } else if (Array.isArray(x.uploaderName)) {
+    artistName = x.uploaderName.map(a => (typeof a === 'string' ? a : a?.name || '')).filter(Boolean).join(', ');
+  } else if (x.uploaderName && typeof x.uploaderName === 'object') {
+    artistName = x.uploaderName.name || 'Unknown Artist';
+  } else if (x.artist) {
+    if (typeof x.artist === 'string') artistName = x.artist;
+    else if (Array.isArray(x.artist)) artistName = x.artist.map(a => (typeof a === 'string' ? a : a?.name || '')).filter(Boolean).join(', ');
+    else if (typeof x.artist === 'object') artistName = x.artist.name || 'Unknown Artist';
+  }
+
+  artistName = (artistName || 'Unknown Artist').trim();
+  if (artistName === 'undefined' || artistName === 'null' || artistName.startsWith('[object')) {
+    artistName = 'Unknown Artist';
+  }
+
+  let cleanTitle = (x.title || x.name || 'Unknown Track').trim();
+  if (cleanTitle === 'undefined' || cleanTitle === 'null' || cleanTitle.startsWith('[object')) {
+    cleanTitle = 'Unknown Track';
+  }
+
+  const durationSec = typeof x.duration === 'number' ? x.duration : (x.durationSec || 0);
+  let durationStr = x.durationString || '';
+  if (!durationStr && durationSec > 0) {
+    const m = Math.floor(durationSec / 60);
+    const s = durationSec % 60;
+    durationStr = m + ':' + s.toString().padStart(2, '0');
+  }
+
+  const rawCover = x.thumbnail || x.coverUrl || `https://i.ytimg.com/vi/${x.id}/hqdefault.jpg`;
+  const cleanCover = (typeof rawCover === 'string' && !rawCover.startsWith('[object') && rawCover !== 'undefined')
+    ? rawCover
+    : `https://i.ytimg.com/vi/${x.id}/hqdefault.jpg`;
+
   return {
-    id: `piped-${videoId}`,
-    title: v.title,
-    artist: v.channelName,
-    artistId: `piped-channel-${v.channelUrl}`,
-    album: 'YouTube Music',
-    albumId: 'piped-album-youtube',
-    coverUrl: thumbnails[0]?.url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-    audioUrl: undefined,
-    durationSec: v.duration || 0,
-    duration: formatDuration(v.duration || 0),
-    releaseDate: v.uploadedDate || new Date().toISOString().split('T')[0],
+    id: String(x.id),
+    title: cleanTitle,
+    artist: artistName,
+    album: (typeof x.album === 'string' && x.album.trim()) ? x.album.trim() : 'Single',
+    coverUrl: cleanCover,
+    audioUrl: `${YOUTUBE_EMBED_BASE}/${x.id}?autoplay=1&controls=1&modestbranding=1&rel=0&iv_load_policy=3&fs=1`,
+    durationSec: durationSec,
+    duration: durationStr || '0:00',
+    releaseDate: x.releaseDate || '',
     genre: 'Music',
-    source: 'piped',
-    externalUrl: `https://youtube.com${v.url}`,
-    previewUrl: undefined,
-    videoId,
+    source: 'youtube-music',
+    externalUrl: `https://music.youtube.com/watch?v=${x.id}`,
+    videoId: String(x.id),
+    isVerified: x.isVerified || false,
+    isOfficialArtist: x.isOfficialArtist || false,
+    isTopic: x.isTopic || false,
   };
 }
 
-export async function searchPiped(query, limit = 20) {
-  try {
-    const data = await pipedFetch('/search', { q: query, filter: 'music', limit: String(limit) });
-    return (data.items || [])
-      .filter(v => v.type === 'video')
-      .map(mapPipedVideo);
-  } catch {
-    return [];
-  }
-}
-
-// ============================================================
-// iTunes Search API
-// ============================================================
-
-async function searchITunes(query, entity = 'musicTrack', limit = 20) {
-  try {
-    const params = new URLSearchParams({ term: query, media: 'music', entity, limit: String(limit) });
-    const res = await fetch(`${ITUNES_BASE}?${params}`, { signal: AbortSignal.timeout(10000) });
-    if (!res.ok) return [];
-    const data = await res.json();
-    return data.results || [];
-  } catch {
-    return [];
-  }
-}
-
-function mapITunesTrack(t) {
+function mapServerArtist(x) {
   return {
-    id: `itunes-${t.trackId}`,
-    title: t.trackName,
-    artist: t.artistName,
-    artistId: `itunes-artist-${t.artistId}`,
-    album: t.collectionName,
-    albumId: `itunes-album-${t.collectionId}`,
-    coverUrl: t.artworkUrl100?.replace('100x100', '600x600') || '',
-    audioUrl: t.previewUrl,
-    durationSec: Math.floor((t.trackTimeMillis || 0) / 1000),
-    duration: formatDuration(Math.floor((t.trackTimeMillis || 0) / 1000)),
-    releaseDate: t.releaseDate?.split('T')[0] || '',
-    genre: t.primaryGenreName || '',
-    explicit: t.trackExplicitness === 'explicit',
-    source: 'itunes',
-    externalUrl: t.trackViewUrl,
-    previewUrl: t.previewUrl,
+    id: x.artistId || x.id,
+    name: x.title || x.name || 'Unknown Artist',
+    imageUrl: x.thumbnail || '',
+    externalUrl: x.externalUrl || `https://music.youtube.com/channel/${x.artistId || x.id}`,
   };
 }
 
-export async function searchITunesTracks(query, limit = 15) {
-  const results = await searchITunes(query, 'musicTrack', limit);
-  return results.filter(t => t.kind === 'song' && t.previewUrl).map(mapITunesTrack);
+function mapServerAlbum(x) {
+  return {
+    id: x.albumId || x.id,
+    name: x.title || x.name || 'Unknown Album',
+    artist: x.uploaderName || x.artist || 'Unknown Artist',
+    artistId: x.artistId || '',
+    coverUrl: x.thumbnail || '',
+    releaseDate: x.year || x.releaseDate || '',
+    totalTracks: x.songCount || x.totalTracks || 0,
+    externalUrl: x.externalUrl || `https://music.youtube.com/playlist?id=${x.playlistId || x.albumId || x.id}`,
+  };
 }
 
-export async function searchITunesArtists(query, limit = 10) {
-  const results = await searchITunes(query, 'musicArtist', limit);
-  return results.filter(t => t.wrapperType === 'artist').map(t => ({
-    id: `itunes-artist-${t.artistId}`,
-    name: t.artistName,
-    imageUrl: t.artworkUrl100?.replace('100x100', '600x600') || '',
-    externalUrl: t.artistViewUrl,
-  }));
-}
-
-export async function searchITunesAlbums(query, limit = 10) {
-  const results = await searchITunes(query, 'album', limit);
-  return results.filter(t => t.wrapperType === 'collection').map(t => ({
-    id: `itunes-album-${t.collectionId}`,
-    name: t.collectionName,
-    artist: t.artistName,
-    artistId: `itunes-artist-${t.artistId}`,
-    coverUrl: t.artworkUrl100?.replace('100x100', '600x600') || '',
-    releaseDate: t.releaseDate?.split('T')[0] || '',
-    totalTracks: t.trackCount || 0,
-    externalUrl: t.collectionViewUrl,
-  }));
+function mapServerPlaylist(x) {
+  return {
+    id: x.playlistId || x.id,
+    name: x.title || x.name || 'Unknown Playlist',
+    songs: (x.items || []).map(mapServerSong).filter(Boolean),
+    createdAt: Date.now(),
+    ownerName: x.uploaderName || 'Various Artists',
+    coverUrl: x.thumbnail || '',
+    trackCount: x.songCount || (x.items?.length || 0),
+    externalUrl: x.externalUrl || `https://music.youtube.com/playlist?id=${x.playlistId || x.id}`,
+  };
 }
 
 // ============================================================
-// Unified Search
+// Search Functions (using Pawtify Backend)
 // ============================================================
 
 export async function searchAllMusic(query) {
   if (!query.trim()) return { tracks: [], artists: [], albums: [], playlists: [] };
 
-  const [tracks, artists, albums, pipedTracks] = await Promise.allSettled([
-    searchITunesTracks(query, 15),
-    searchITunesArtists(query, 8),
-    searchITunesAlbums(query, 8),
-    searchPiped(query, 10),
-  ]);
+  try {
+    // Use 'all' type for comprehensive search
+    const data = await apiFetch('/api/search', { q: query, type: 'all' });
 
-  const allTracks = [
-    ...(tracks.status === 'fulfilled' ? tracks.value : []),
-    ...(pipedTracks.status === 'fulfilled' ? pipedTracks.value : []),
-  ];
+    return {
+      tracks: (data.songs || []).map(mapServerSong).filter(Boolean),
+      artists: (data.artists || []).map(mapServerArtist).filter(Boolean),
+      albums: (data.albums || []).map(mapServerAlbum).filter(Boolean),
+      playlists: (data.playlists || []).map(mapServerPlaylist).filter(Boolean),
+    };
+  } catch (e) {
+    console.error('Search failed:', e);
+    // Fallback to empty
+    return { tracks: [], artists: [], albums: [], playlists: [] };
+  }
+}
 
-  // Deduplicate by title+artist
-  const seen = new Set();
-  const uniqueTracks = allTracks.filter(t => {
-    const key = `${t.title.toLowerCase()}|${t.artist.toLowerCase()}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+export async function searchSongs(query, limit = 20) {
+  try {
+    const data = await apiFetch('/api/search', { q: query, type: 'songs' });
+    return (data.items || []).map(mapServerSong).filter(Boolean).slice(0, limit);
+  } catch {
+    return [];
+  }
+}
 
-  return {
-    tracks: uniqueTracks.slice(0, 20),
-    artists: artists.status === 'fulfilled' ? artists.value : [],
-    albums: albums.status === 'fulfilled' ? albums.value : [],
-    playlists: [],
-  };
+export async function searchArtists(query, limit = 10) {
+  try {
+    const data = await apiFetch('/api/search', { q: query, type: 'artists' });
+    return (data.items || []).map(mapServerArtist).filter(Boolean).slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
+export async function searchAlbums(query, limit = 10) {
+  try {
+    const data = await apiFetch('/api/search', { q: query, type: 'albums' });
+    return (data.items || []).map(mapServerAlbum).filter(Boolean).slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
+export async function searchPlaylists(query, limit = 10) {
+  try {
+    const data = await apiFetch('/api/search', { q: query, type: 'playlists' });
+    return (data.items || []).map(mapServerPlaylist).filter(Boolean).slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
+export async function getSongDetails(videoId) {
+  try {
+    const data = await apiFetch('/api/search', { q: videoId, type: 'song_details' });
+    if (data.item) return mapServerSong(data.item);
+    if (data.items?.length) return mapServerSong(data.items[0]);
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function getRecommendations(videoId, limit = 20) {
+  try {
+    const data = await apiFetch('/api/search', { q: videoId, type: 'recommendations' });
+    return (data.items || []).map(mapServerSong).filter(Boolean).slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
+export async function getPlaylistDetails(playlistId) {
+  try {
+    const data = await apiFetch('/api/search', { q: playlistId, type: 'playlist_details' });
+    return {
+      playlist: data.playlist ? {
+        id: data.playlist.id,
+        name: data.playlist.name,
+        artist: data.playlist.artist,
+        coverUrl: data.playlist.thumbnail,
+        trackCount: data.playlist.songCount,
+        isAlbum: data.playlist.isAlbum,
+      } : null,
+      songs: (data.items || []).map(mapServerSong).filter(Boolean),
+    };
+  } catch {
+    return { playlist: null, songs: [] };
+  }
 }
 
 // ============================================================
@@ -469,7 +515,14 @@ export async function nextTrack() {
       if (state.repeatMode === 'all' && state.queue.length > 1) {
         nextIndex = 0;
       } else {
-        // Try to get recommendation
+        // Try to get recommendation from backend
+        if (state.currentSong.videoId) {
+          const recs = await getRecommendations(state.currentSong.videoId);
+          if (recs.length > 0) {
+            await play(recs[0], [...state.queue, ...recs], true);
+            return;
+          }
+        }
         return;
       }
     }

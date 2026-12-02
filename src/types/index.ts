@@ -312,9 +312,13 @@ export interface MusicTrack {
   genre?: string
   explicit?: boolean
   isLiked?: boolean
-  source: 'itunes' | 'jamendo' | 'piped' | 'local' | 'fallback'
+  source: 'itunes' | 'jamendo' | 'piped' | 'local' | 'fallback' | 'youtube-music'
   externalUrl?: string
   previewUrl?: string
+  videoId?: string
+  isVerified?: boolean
+  isOfficialArtist?: boolean
+  isTopic?: boolean
 }
 
 export interface MusicArtist {
