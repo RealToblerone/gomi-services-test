@@ -34,6 +34,8 @@ jobs:
         run: npm run build
         env:
           NODE_ENV: production
+          VITE_TMDB_API_KEY: ${{ secrets.VITE_TMDB_API_KEY }}
+          VITE_MUSIC_API_URL: ${{ secrets.VITE_MUSIC_API_URL }}
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
